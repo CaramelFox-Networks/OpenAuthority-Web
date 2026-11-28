@@ -301,13 +301,22 @@ async function switchTab(tabName, { restoreScrollY = null } = {}) {
   // Update page title
   document.title = tabTitles[tabName] || 'OpenAuthority';
 
+  // Leaving the current view (including via Back) closes any open dialog/menu
+  if ($('#certModal')?.style.display !== 'none') closeCertModal();
+  setNavOpen(false);
+
   if (restoreScrollY === null) window.scrollTo(0, 0);
 
   // Update tab UI
-  $$('.tab').forEach(t => t.classList.remove('active'));
+  $$('.tab').forEach(t => {
+    t.classList.remove('active');
+    t.removeAttribute('aria-current');
+  });
   $$('.tab-content').forEach(c => c.classList.remove('active'));
 
-  $(`[data-tab="${tabName}"]`)?.classList.add('active');
+  const activeTab = $(`.tab[data-tab="${tabName}"]`);
+  activeTab?.classList.add('active');
+  activeTab?.setAttribute('aria-current', 'page');
 
   const container = $('#' + tabName);
   if (container) {
@@ -317,7 +326,14 @@ async function switchTab(tabName, { restoreScrollY = null } = {}) {
   }
 }
 
+// Mobile navigation menu
+function setNavOpen(open) {
+  $('.site-header')?.classList.toggle('nav-open', open);
+  $('.nav-toggle')?.setAttribute('aria-expanded', String(open));
+}
+
 function navigateTo(tabName) {
+  setNavOpen(false);
   // Remember where the user was, so Back can return them there
   history.replaceState({ ...history.state, tab: getTabFromHash(), scrollY: window.scrollY }, '');
   // Use pushState for user-initiated navigation (enables back button)
@@ -331,6 +347,15 @@ function navigateTo(tabName) {
 // ============================================
 
 document.addEventListener('click', e => {
+  // Mobile menu button
+  if (e.target.closest('.nav-toggle')) {
+    setNavOpen($('.nav-toggle').getAttribute('aria-expanded') !== 'true');
+    return;
+  }
+
+  // Close the mobile menu when tapping outside the header
+  if (!e.target.closest('.site-header')) setNavOpen(false);
+
   // Tab buttons
   const tab = e.target.closest('.tab');
   if (tab) {
@@ -403,7 +428,10 @@ document.addEventListener('pointerover', prefetchFromEvent);
 document.addEventListener('focusin', prefetchFromEvent);
 
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') closeCertModal();
+  if (e.key === 'Escape') {
+    closeCertModal();
+    setNavOpen(false);
+  }
   if (e.key === 'Enter' && e.target.matches('#certSearch')) searchCertificates();
 });
 
