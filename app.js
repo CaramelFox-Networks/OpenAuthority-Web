@@ -461,14 +461,14 @@ async function loadAuditLog() {
       return;
     }
 
-    log.innerHTML = '<div class="table-wrapper"><table class="audit-table"><thead><tr><th>Time</th><th>Subject</th><th>Type</th><th>Target</th><th>Result</th><th>Leaf Hash</th></tr></thead><tbody>' +
+    log.innerHTML = '<div class="table-wrapper"><table class="audit-table stack-table"><thead><tr><th>Time</th><th>Subject</th><th>Type</th><th>Target</th><th>Result</th><th>Leaf Hash</th></tr></thead><tbody>' +
       data.logs.map(l => `<tr>
-        <td>${new Date(l.checked_at).toLocaleString()}</td>
-        <td>${extractCN(l.subject)}</td>
-        <td>${l.check_type.toUpperCase()}</td>
-        <td style="font-family:var(--font-mono);font-size:.75rem">${l.target}</td>
-        <td>${l.success ? '<span style="color:var(--success)">✓ Passed</span>' : '<span style="color:var(--danger)">✗ Failed</span>'}</td>
-        <td style="font-family:var(--font-mono);font-size:.625rem">${l.leaf_hash ? l.leaf_hash.substring(0, 12) + '...' : 'N/A'}</td>
+        <td data-label="Time">${new Date(l.checked_at).toLocaleString()}</td>
+        <td data-label="Subject">${extractCN(l.subject)}</td>
+        <td data-label="Type">${l.check_type.toUpperCase()}</td>
+        <td data-label="Target" style="font-family:var(--font-mono);font-size:.75rem">${l.target}</td>
+        <td data-label="Result">${l.success ? '<span style="color:var(--success)">✓ Passed</span>' : '<span style="color:var(--danger)">✗ Failed</span>'}</td>
+        <td data-label="Leaf Hash" style="font-family:var(--font-mono);font-size:.625rem">${l.leaf_hash ? l.leaf_hash.substring(0, 12) + '...' : 'N/A'}</td>
       </tr>`).join('') + '</tbody></table></div>';
 
     renderPagination('auditPagination', auditPage, auditTotalPages, p => {
@@ -640,11 +640,11 @@ async function loadCertificateDetails(id) {
       <div class="detail-item mb-15"><div class="detail-label">SHA-512 Fingerprint</div><div class="detail-value mono">${c.fingerprint_sha512}</div></div>
       <div class="modal-section-title">Verification History</div>
       <div class="table-wrapper">
-        <table class="cert-audit-table">
+        <table class="cert-audit-table stack-table">
           <thead><tr><th>Time</th><th>Type</th><th>Target</th><th>Result</th></tr></thead>
           <tbody id="certAuditBody"><tr><td colspan="4" style="text-align:center;color:var(--text-secondary)">Loading...</td></tr></tbody>
         </table>
-        <div id="auditPagination" class="audit-pagination"></div>
+        <div id="certAuditPagination" class="audit-pagination"></div>
       </div>`;
 
     loadCertificateAudit(id);
@@ -712,7 +712,7 @@ async function loadCertificateAudit(id) {
 
 function renderAuditPage() {
   const tbody = $('#certAuditBody');
-  const pagination = $('#auditPagination');
+  const pagination = $('#certAuditPagination');
 
   if (!tbody) return;
 
@@ -725,12 +725,12 @@ function renderAuditPage() {
 
   tbody.innerHTML = pageLogs.map(l => `
     <tr>
-      <td>${new Date(l.checked_at).toLocaleString()}</td>
-      <td>${l.check_type.toUpperCase()}</td>
-      <td style="font-family:var(--font-mono);font-size:.6875rem">
+      <td data-label="Time">${new Date(l.checked_at).toLocaleString()}</td>
+      <td data-label="Type">${l.check_type.toUpperCase()}</td>
+      <td data-label="Target" style="font-family:var(--font-mono);font-size:.6875rem">
         ${l.target}
       </td>
-      <td>
+      <td data-label="Result">
         ${
           l.success
             ? '<span style="color:var(--success)">✓ Passed</span>'
@@ -748,7 +748,7 @@ function renderAuditPage() {
 // ============================================
 
 function renderAuditPagination() {
-  const container = $('#auditPagination');
+  const container = $('#certAuditPagination');
 
   if (!container) return;
 
