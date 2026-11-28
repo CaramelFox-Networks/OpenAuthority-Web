@@ -4,6 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>OpenAuthority</title>
+  <meta name="description" content="OpenAuthority: an experimental, least-privilege trust store for certificate authorities, with mandatory name constraints and continuous DNS-based verification.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f7f7f5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0a0c0d" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -35,102 +39,142 @@
     <symbol id="i-discord" viewBox="0 0 24 24" fill="currentColor"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></symbol>
   </svg>
 
-  <div class="container">
-    <header>
-      <div class="logo"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
-      <h1>OpenAuthority</h1>
-      <p class="subtitle">Constrained Trust Infrastructure for Certificate Authorities</p>
-    </header>
-
-    <div class="tabs">
-      <button class="tab active" data-tab="home">Home</button>
-      <button class="tab" data-tab="upload">Enroll CA</button>
-      <button class="tab" data-tab="certificates">Trust Store</button>
-      <button class="tab" data-tab="audit">Audit Log</button>
-      <button class="tab" data-tab="export">Export</button>
-      <button class="tab" data-tab="faq">FAQ</button>
-      <button class="tab" data-tab="about">About</button>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a href="#" class="brand" data-switch-tab="home" aria-label="OpenAuthority home">
+        <span class="brand-mark"><svg aria-hidden="true"><use href="#i-lock"/></svg></span>
+        <span class="brand-name">OpenAuthority</span>
+        <span class="brand-tag">Experimental</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="siteNav"><span class="nav-toggle-bars" aria-hidden="true"></span><span class="sr-only">Menu</span></button>
+      <nav class="tabs" id="siteNav" aria-label="Primary">
+        <button class="tab active" data-tab="home" aria-current="page">Home</button>
+        <button class="tab" data-tab="upload">Enroll CA</button>
+        <button class="tab" data-tab="certificates">Trust Store</button>
+        <button class="tab" data-tab="audit">Audit Log</button>
+        <button class="tab" data-tab="export">Export</button>
+        <button class="tab" data-tab="faq">FAQ</button>
+        <button class="tab" data-tab="about">About</button>
+      </nav>
     </div>
+  </header>
+
+  <main class="container">
     <!-- HOME -->
     <div id="home" class="tab-content active">
-      <div class="hero">
-        <h2>Least-Privilege Trust Infrastructure for Certificate Authorities</h2>
-        <p>OpenAuthority explores a constrained-trust model for certificate authority verification. Instead of broadly trusted issuance authority, each CA is cryptographically limited to specific domains and continuously re-verified through DNS-based eligibility checks.</p>
-        <p>Modern Web PKI, Certificate Transparency, and projects like Let's Encrypt significantly improved certificate accessibility and ecosystem visibility. OpenAuthority explores a complementary question: whether issuance authority itself can be more narrowly constrained.</p>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">Constrained trust infrastructure</p>
+          <h1>Least-privilege trust for certificate authorities.</h1>
+          <p class="lede">OpenAuthority explores a constrained-trust model for certificate authority verification. Instead of broadly trusted issuance authority, each CA is cryptographically limited to specific domains and continuously re-verified through DNS-based eligibility checks.</p>
+          <p class="hero-note">Modern Web PKI, Certificate Transparency, and projects like Let's Encrypt significantly improved certificate accessibility and ecosystem visibility. OpenAuthority explores a complementary question: whether issuance authority itself can be more narrowly constrained.</p>
+          <div class="hero-buttons">
+            <button class="btn btn-primary" data-switch-tab="upload"><svg class="icon-sm" aria-hidden="true"><use href="#i-upload"/></svg>Enroll your CA</button>
+            <button class="btn btn-secondary" data-switch-tab="export"><svg class="icon-sm" aria-hidden="true"><use href="#i-download"/></svg>Download trust store</button>
+          </div>
+        </div>
+        <figure class="hero-spec" aria-label="Example: a name-constrained root CA and its DNS verification record">
+          <figcaption class="spec-head"><span class="spec-dots" aria-hidden="true"><span></span><span></span><span></span></span>example-enrollment</figcaption>
+<pre class="spec-body"><span class="tok-c"># 1 · Root CA, scoped to your namespace</span>
+X509v3 Basic Constraints: <span class="tok-k">critical</span>
+    CA:TRUE
+X509v3 Name Constraints: <span class="tok-k">critical</span>
+    Permitted:
+      DNS:<span class="tok-v">example.com</span>
+
+<span class="tok-c"># 2 · Prove control through DNS</span>
+_openauthority.example.com.  TXT
+  "openauthority-ca-sha512=<span class="tok-v">9f2c…e41a</span>"
+
+<span class="tok-c"># 3 · Re-verified continuously</span>
+every 6h  <span class="tok-w">● probationary</span>  7 days
+every 24h <span class="tok-v">● active</span></pre>
+        </figure>
+      </section>
+
+      <section class="section">
+        <div class="section-header"><p class="section-label">§ 01 — Design</p><h2>Core design principles</h2><p>Applying least-privilege and blast-radius reduction principles to certificate authority trust.</p></div>
+        <div class="features">
+          <div class="feature">
+            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-shield-check"/></svg></span><span class="feature-num">01</span></div>
+            <h3>Mandatory name constraints</h3>
+            <p>Every CA includes mandatory name constraints. A CA authorized for <code>example.com</code> is cryptographically limited to issuing for <code>example.com</code> and its subdomains, reducing unnecessary trust scope.</p>
+          </div>
+          <div class="feature">
+            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-clock"/></svg></span><span class="feature-num">02</span></div>
+            <h3>Continuous verification</h3>
+            <p>Eligibility is continuously re-verified through DNS-based ownership checks. Probationary CAs are checked every 6 hours and active CAs every 24 hours to ensure trust assertions remain current.</p>
+          </div>
+          <div class="feature">
+            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-doc"/></svg></span><span class="feature-num">03</span></div>
+            <h3>Limited blast radius</h3>
+            <p>The design focuses on reducing compromise impact rather than assuming perfect prevention. If a CA is compromised, issuance scope remains constrained to domains within its verified eligibility boundaries.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-header"><p class="section-label">§ 02 — Motivation</p><h2>Why explore constrained trust?</h2><p>Modern Web PKI has significantly improved over the last decade. OpenAuthority explores whether trust authority itself can be scoped more narrowly.</p></div>
+        <div class="features">
+          <div class="feature">
+            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-shield"/></svg></span><span class="feature-num">01</span></div>
+            <h3>Least-privilege trust</h3>
+            <p>Traditional Web PKI relies on globally trusted roots with broad issuance authority. OpenAuthority explores whether trust relationships can instead be constrained to narrower operational boundaries.</p>
+          </div>
+          <div class="feature">
+            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-crosshair"/></svg></span><span class="feature-num">02</span></div>
+            <h3>Reduced blast radius</h3>
+            <p>Rather than attempting to eliminate compromise entirely, the model focuses on limiting the scope and operational impact of a compromised certificate authority.</p>
+          </div>
+          <div class="feature">
+            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-eye"/></svg></span><span class="feature-num">03</span></div>
+            <h3>Continuous eligibility verification</h3>
+            <p>Certificate Transparency improves visibility into issuance activity. OpenAuthority explores an additional property: continuously verifying whether a CA remains eligible to hold authority for specific domains.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-header"><p class="section-label">§ 03 — Process</p><h2>How OpenAuthority works</h2><p>An experimental constrained-trust workflow combining DNS-based eligibility verification with mandatory issuance boundaries.</p></div>
+        <ol class="steps">
+          <li class="step"><div class="step-number">Step 01</div><div class="step-content"><h4>Create your root CA with name constraints</h4><p>Generate a root CA certificate that includes Name Constraints—limiting which domains it can sign for. This is mandatory.</p></div></li>
+          <li class="step"><div class="step-number">Step 02</div><div class="step-content"><h4>Prove domain ownership via DNS</h4><p>Publish a TXT record containing your CA's SHA-512 fingerprint at <code>_openauthority.yourdomain.com</code>.</p></div></li>
+          <li class="step"><div class="step-number">Step 03</div><div class="step-content"><h4>Pass the 7-day probationary period</h4><p>Your CA enters a probationary period where we verify the DNS record every 6 hours for 7 days.</p></div></li>
+          <li class="step"><div class="step-number">Step 04</div><div class="step-content"><h4>Join the trust store</h4><p>Once verified, your CA is included in the OpenAuthority trust store for anyone to download.</p></div></li>
+        </ol>
+      </section>
+
+      <section class="section">
+        <div class="section-header"><p class="section-label">§ 04 — Audience</p><h2>Who is this for?</h2></div>
+        <div class="features">
+          <div class="feature">
+            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-home"/></svg></span><span class="feature-num">01</span></div>
+            <h3>Homelabbers &amp; self-hosters</h3>
+            <p>Run your own CA for your homelab without browser warnings.</p>
+          </div>
+          <div class="feature">
+            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-briefcase"/></svg></span><span class="feature-num">02</span></div>
+            <h3>Enterprises &amp; organizations</h3>
+            <p>Full control over your internal PKI with custom certificate lifetimes. Support internal PKI deployments with organization-controlled trust boundaries.</p>
+          </div>
+          <div class="feature">
+            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-layers"/></svg></span><span class="feature-num">03</span></div>
+            <h3>CA service providers</h3>
+            <p>Build a business offering hosted CA services with verifiable trust.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="cta">
+        <div>
+          <h2>Run your own CA, scoped to what you own.</h2>
+          <p>Enrollment takes a name-constrained root, one DNS record and a seven-day probation.</p>
+        </div>
         <div class="hero-buttons">
-          <button class="btn btn-primary" data-switch-tab="upload"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Enroll Your CA</button>
-          <button class="btn btn-secondary" data-switch-tab="export"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Download Trust Store</button>
+          <button class="btn btn-primary" data-switch-tab="upload">Enroll your CA<span aria-hidden="true">→</span></button>
+          <button class="btn btn-secondary" data-switch-tab="faq">Read the FAQ</button>
         </div>
-      </div>
-
-      <!-- Core Design Principles -->
-      <div class="section-header"><h2>Core Design Principles</h2><p>Applying least-privilege and blast-radius reduction principles to certificate authority trust</p></div>
-      <div class="features">
-        <div class="feature">
-          <div class="feature-icon" style="background:var(--success-bg);"><svg viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg></div>
-          <h3>Mandatory Name Constraints</h3>
-          <p>Every CA includes mandatory name constraints. A CA authorized for <code>example.com</code> is cryptographically limited to issuing for <code>example.com</code> and its subdomains, reducing unnecessary trust scope.</p>
-        </div>
-        <div class="feature">
-          <div class="feature-icon" style="background:var(--success-bg);"><svg viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
-          <h3>Continuous Verification</h3>
-          <p>Eligibility is continuously re-verified through DNS-based ownership checks. Probationary CAs are checked every 6 hours and active CAs every 24 hours to ensure trust assertions remain current.</p>
-        </div>
-        <div class="feature">
-          <div class="feature-icon" style="background:var(--success-bg);"><svg viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div>
-          <h3>Limited Blast Radius</h3>
-          <p>The design focuses on reducing compromise impact rather than assuming perfect prevention. If a CA is compromised, issuance scope remains constrained to domains within its verified eligibility boundaries.</p>
-        </div>
-      </div>
-
-      <!-- Why Explore Constrained Trust -->
-      <div class="section-header" style="margin-top:3rem;"><h2>Why Explore Constrained Trust?</h2><p>Modern Web PKI has significantly improved over the last decade. OpenAuthority explores whether trust authority itself can be scoped more narrowly.</p></div>
-      <div class="features">
-        <div class="feature">
-          <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
-          <h3>Least-Privilege Trust</h3>
-          <p>Traditional Web PKI relies on globally trusted roots with broad issuance authority. OpenAuthority explores whether trust relationships can instead be constrained to narrower operational boundaries.</p>
-        </div>
-        <div class="feature">
-          <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18"/><path d="M12 3v18"/></svg></div>
-          <h3>Reduced Blast Radius</h3>
-          <p>Rather than attempting to eliminate compromise entirely, the model focuses on limiting the scope and operational impact of a compromised certificate authority.</p>
-        </div>
-        <div class="feature">
-          <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></div>
-          <h3>Continuous Eligibility Verification</h3>
-          <p>Certificate Transparency improves visibility into issuance activity. OpenAuthority explores an additional property: continuously verifying whether a CA remains eligible to hold authority for specific domains.</p>
-        </div>
-      </div>
-
-      <!-- How It Works -->
-      <div class="section-header" style="margin-top:3rem;"><h2>How OpenAuthority Works</h2><p>An experimental constrained-trust workflow combining DNS-based eligibility verification with mandatory issuance boundaries.</p></div>
-      <div class="steps">
-        <div class="step"><div class="step-number">1</div><div class="step-content"><h4>Create Your Root CA with Name Constraints</h4><p>Generate a root CA certificate that includes Name Constraints—limiting which domains it can sign for. This is mandatory.</p></div></div>
-        <div class="step"><div class="step-number">2</div><div class="step-content"><h4>Prove Domain Ownership via DNS</h4><p>Publish a TXT record containing your CA's SHA-512 fingerprint at <code>_openauthority.yourdomain.com</code>.</p></div></div>
-        <div class="step"><div class="step-number">3</div><div class="step-content"><h4>Pass the 7-Day Probationary Period</h4><p>Your CA enters a probationary period where we verify the DNS record every 6 hours for 7 days.</p></div></div>
-        <div class="step"><div class="step-number">4</div><div class="step-content"><h4>Join the Trust Store</h4><p>Once verified, your CA is included in the OpenAuthority trust store for anyone to download.</p></div></div>
-      </div>
-
-      <!-- Who Is This For -->
-      <div class="section-header" style="margin-top:3rem;"><h2>Who Is This For?</h2></div>
-      <div class="features">
-        <div class="feature">
-          <div class="feature-icon" style="background:var(--success-bg);"><svg viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></div>
-          <h3>Homelabbers & Self-Hosters</h3>
-          <p>Run your own CA for your homelab without browser warnings.</p>
-        </div>
-        <div class="feature">
-          <div class="feature-icon" style="background:var(--warning-bg);"><svg viewBox="0 0 24 24" fill="none" stroke="var(--warning)" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg></div>
-          <h3>Enterprises & Organizations</h3>
-          <p>Full control over your internal PKI with custom certificate lifetimes. Support internal PKI deployments with organization-controlled trust boundaries.</p>
-        </div>
-        <div class="feature">
-          <div class="feature-icon" style="background:var(--danger-bg);"><svg viewBox="0 0 24 24" fill="none" stroke="var(--danger)" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg></div>
-          <h3>CA Service Providers</h3>
-          <p>Build a business offering hosted CA services with verifiable trust.</p>
-        </div>
-      </div>
+      </section>
     </div>
 
     <!-- Lazy-loaded tab containers -->
@@ -140,23 +184,39 @@
     <div id="export" class="tab-content"></div>
     <div id="faq" class="tab-content"></div>
     <div id="about" class="tab-content"></div>
+  </main>
 
-    <footer>
-      <p><strong>OpenAuthority © 2026 CaramelFox Networks LLC</strong></p>
-      <p>Source Code available on <strong><a href="https://github.com/CaramelFox-Networks/OpenAuthority">Github</a></strong></p>
-      <p class="text-xs c-tertiary mt-05">We don't collect personal data. <a href="#" data-switch-tab="about" class="c-secondary">Learn more</a></p>
-      <a href="https://discord.gg/SsQxmu8sQU" target="_blank" class="footer-link"><svg class="icon-sm"><use href="#i-discord"/></svg>Join our Discord</a>
-    </footer>
-
-    <!-- Certificate Detail Modal -->
-    <div id="certModal" class="modal-overlay" style="display:none;">
-      <div class="modal">
-        <div class="modal-header">
-          <h2 class="modal-title" id="modalCertName">Certificate Details</h2>
-          <button class="modal-close" id="modalCloseBtn">&times;</button>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <span class="brand-mark"><svg aria-hidden="true"><use href="#i-lock"/></svg></span>
+        <div>
+          <strong>OpenAuthority</strong>
+          <p>Constrained trust infrastructure for certificate authorities.</p>
         </div>
-        <div id="modalContent"><div class="loading"><div class="spinner"></div>Loading...</div></div>
       </div>
+      <ul class="footer-links">
+        <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-code"/></svg>Source on GitHub</a></li>
+        <li><a href="https://discord.gg/SsQxmu8sQU" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-discord"/></svg>Join our Discord</a></li>
+        <li><a href="#" data-switch-tab="about"><svg class="icon-sm" aria-hidden="true"><use href="#i-info"/></svg>Privacy &amp; about</a></li>
+      </ul>
+    </div>
+    <div class="footer-meta">
+      <div class="footer-meta-inner">
+        <span>© 2026 CaramelFox Networks LLC</span>
+        <span>We don't collect personal data.</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Certificate Detail Modal -->
+  <div id="certModal" class="modal-overlay" style="display:none;">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalCertName">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modalCertName">Certificate Details</h2>
+        <button class="modal-close" id="modalCloseBtn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div id="modalContent"><div class="loading"><div class="spinner"></div>Loading...</div></div>
     </div>
   </div>
   <script src="app.js" defer></script>
