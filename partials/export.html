@@ -1,43 +1,95 @@
 <div class="card">
-  <div class="card-header"><h2 class="card-title">Export trust store</h2><p class="card-description">Each export is a signed release derived from the transparency log. It contains only active CAs whose last successful check is less than 48 hours old.</p></div>
+  <div class="card-header"><h2 class="card-title">Export trust store</h2><p class="card-description">Each signed release is derived from the transparency log and covers every active CA whose last successful check is less than 48 hours old. An export is the part of that release you choose below.</p></div>
   <div id="releaseInfo" class="release-card" aria-live="polite"><div class="loading"><div class="spinner"></div>Loading current release...</div></div>
-  <div class="section-header"><h2>Download Formats</h2><p id="recommendedText">Choose the format that works best for your platform</p></div>
+
+  <div class="section-header"><h2>How strict?</h2><p>Choose which CAs from the release your trust store includes. Every download below follows this choice.</p></div>
+  <fieldset class="strictness" id="exportStrictness">
+    <legend class="sr-only">Export strictness</legend>
+    <label class="strict-option">
+      <input type="radio" name="exportLevel" value="strict" checked>
+      <span class="strict-body">
+        <span class="strict-title">Strict <span class="strict-tag">Default</span></span>
+        <span class="strict-desc">Only CAs that can’t sign for unverified IP addresses: their IP ranges are listed and RDAP-verified, or all IP addresses are excluded.</span>
+        <code class="strict-params">ip_scope=bounded</code>
+      </span>
+    </label>
+    <label class="strict-option">
+      <input type="radio" name="exportLevel" value="strictest">
+      <span class="strict-body">
+        <span class="strict-title">Strictest</span>
+        <span class="strict-desc">Strict, and every domain’s latest check must be DNSSEC-proven, so each CA’s eligibility is provable rather than reported.</span>
+        <code class="strict-params">ip_scope=bounded&amp;dnssec=proven</code>
+      </span>
+    </label>
+    <label class="strict-option">
+      <input type="radio" name="exportLevel" value="relaxed">
+      <span class="strict-body">
+        <span class="strict-title">Relaxed</span>
+        <span class="strict-desc">Every CA in the release, including CAs that can sign for any IP address. <a href="#faq" data-switch-tab="faq">Why that is accepted</a></span>
+        <code class="strict-params">ip_scope=any</code>
+      </span>
+    </label>
+  </fieldset>
+  <label class="check-option">
+    <input type="checkbox" id="exportEmailOnly">
+    <span>Only CAs trusted for email (S/MIME) <code class="strict-params">purpose=email</code></span>
+  </label>
+
+  <div id="exportPreview" class="export-preview" aria-live="polite"><div class="loading"><div class="spinner"></div>Checking which CAs this includes...</div></div>
+
+  <div class="section-header"><h2>Download formats</h2><p id="recommendedText">Choose the format that works best for your platform</p></div>
+  <p class="text-sm c-secondary mb-1">Each CA is trusted for TLS server and client authentication, and for S/MIME only if it has email constraints; never for code signing. The <strong>OpenSSL</strong> and <strong>p11-kit</strong> formats make your trust store enforce that. The other formats trust each CA for everything, so use them only where you restrict purposes yourself.</p>
   <div class="download-grid" id="downloadGrid">
-    <a href="/api/export?format=mobileconfig" class="download-card" id="dl-mobileconfig">
+    <a href="/api/export?format=p11-kit" class="download-card" id="dl-p11kit" data-format="p11-kit">
+      <span class="purpose-tag enforced">Enforces purposes</span>
+      <div class="download-card-icon"><svg><use href="#i-linux"/></svg></div>
+      <h4>p11-kit</h4><p>Fedora, RHEL, Arch: <code>update-ca-trust</code></p>
+    </a>
+    <a href="/api/export?format=openssl" class="download-card" id="dl-openssl" data-format="openssl">
+      <span class="purpose-tag enforced">Enforces purposes</span>
+      <div class="download-card-icon"><svg><use href="#i-lock"/></svg></div>
+      <h4>OpenSSL</h4><p>TRUSTED CERTIFICATEs for <code>CAfile</code></p>
+    </a>
+    <a href="/api/export?format=mobileconfig" class="download-card" id="dl-mobileconfig" data-format="mobileconfig">
+      <span class="purpose-tag">All purposes</span>
       <div class="download-card-icon"><svg><use href="#i-apple"/></svg></div>
-      <h4>Configuration Profile</h4><p>.mobileconfig for iOS & macOS</p>
+      <h4>Configuration Profile</h4><p>.mobileconfig for iOS &amp; macOS</p>
     </a>
-    <a href="/api/export?format=zip" class="download-card" id="dl-zip">
+    <a href="/api/export?format=zip" class="download-card" id="dl-zip" data-format="zip">
+      <span class="purpose-tag" title="The .crt files trust each CA for everything; the OpenSSL and p11-kit files inside enforce purposes">Includes both</span>
       <div class="download-card-icon"><svg><use href="#i-download"/></svg></div>
-      <h4>ZIP Archive</h4><p>Each .crt, the signed manifest and evidence</p>
+      <h4>ZIP Archive</h4><p>Each .crt, the OpenSSL and p11-kit files, manifest and evidence</p>
     </a>
-    <a href="/api/export?format=pem" class="download-card" id="dl-pem">
+    <a href="/api/export?format=pem" class="download-card" id="dl-pem" data-format="pem">
+      <span class="purpose-tag">All purposes</span>
       <div class="download-card-icon"><svg><use href="#i-doc"/></svg></div>
-      <h4>PEM Bundle</h4><p>Concatenated PEM for servers</p>
+      <h4>PEM Bundle</h4><p>Concatenated PEM, each CA’s purposes as comments</p>
     </a>
-    <a href="/api/export?format=json" class="download-card" id="dl-json">
+    <a href="/api/export?format=json" class="download-card" id="dl-json" data-format="json">
+      <span class="purpose-tag">Data</span>
       <div class="download-card-icon"><svg><use href="#i-code"/></svg></div>
-      <h4>Signed release</h4><p>JSON manifest with per-CA evidence and proofs</p>
+      <h4>Signed release</h4><p>JSON manifest with per-CA evidence, proofs and selection</p>
     </a>
   </div>
+
   <div class="section-header"><h2>Verify this release</h2><p>Check a release before you install it. <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/TRUST_STORE_RELEASES.md" target="_blank" rel="noopener">The release format</a> has the exact steps.</p></div>
   <ol class="verify-steps">
     <li>Check the manifest signature with the log key, pinned in <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/known-epochs.json" target="_blank" rel="noopener"><code>monitor/known-epochs.json</code></a>.</li>
     <li>Check that its checkpoint is signed, chained and anchored in Rekor.</li>
     <li>Check each CA's log entries against the checkpoint root with their inclusion proofs.</li>
   </ol>
-  <pre class="code-block">curl -o openauthority.pem "https://openauthority.dev/api/export?format=pem"
+  <pre class="code-block" id="exportCurl">curl -o openauthority.pem "https://openauthority.dev/api/export?format=pem"
 curl "https://openauthority.dev/api/export?format=json"   # signed release with evidence</pre>
-  <p class="text-sm c-secondary mt-05">Every download carries <code>X-Release-Id</code>, <code>X-Checkpoint-Id</code> and <code>X-Tree-Root</code> headers. <code>POST /api/transparency/verify-snapshot</code> runs these checks for you, but doing them yourself, or running the <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/README.md" target="_blank" rel="noopener">monitor</a>, is what makes them independent.</p>
+  <p class="text-sm c-secondary mt-05">The signed release always covers every CA; an export is a subset of it. Every download carries <code>X-Release-Id</code>, <code>X-Checkpoint-Id</code>, <code>X-Tree-Root</code>, <code>X-Export-Filter</code> and <code>X-Export-Certificates</code> headers, and the JSON has a <code>selection</code>. <code>POST /api/transparency/verify-snapshot</code> runs these checks for you, but doing them yourself, or running the <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/README.md" target="_blank" rel="noopener">monitor</a>, is what makes them independent.</p>
 
-  <div class="section-header"><h2>Installation Instructions</h2><p>Select your platform</p></div>
+  <div class="section-header"><h2>Installation instructions</h2><p>Select your platform</p></div>
   <div class="platform-tabs">
     <button class="platform-tab active" data-platform="ios"><svg class="icon-sm"><use href="#i-apple"/></svg>iOS / macOS</button>
     <button class="platform-tab" data-platform="android"><svg class="icon-sm"><use href="#i-android"/></svg>Android</button>
     <button class="platform-tab" data-platform="windows"><svg class="icon-sm"><use href="#i-windows"/></svg>Windows</button>
     <button class="platform-tab" data-platform="linux"><svg class="icon-sm"><use href="#i-linux"/></svg>Linux</button>
   </div>
-  <div class="platform-content active" data-platform="ios"><div class="callout callout-info"><div class="callout-title">iOS & macOS Installation</div><p class="text-sm c-secondary mb-075">Download the <strong>.mobileconfig</strong> profile.</p><ol class="pl-125 text-sm c-secondary"><li>Download the profile using Safari</li><li>Go to <strong>Settings → General → VPN & Device Management</strong> and install</li><li><strong>iOS only:</strong> Enable trust in <strong>Settings → General → About → Certificate Trust Settings</strong></li></ol></div></div>
+  <div class="platform-content active" data-platform="ios"><div class="callout callout-info"><div class="callout-title">iOS & macOS Installation</div><p class="text-sm c-secondary mb-075">Download the <strong>.mobileconfig</strong> profile. Apple profiles can’t restrict what a CA is trusted for, so these CAs are trusted for all purposes on the device.</p><ol class="pl-125 text-sm c-secondary"><li>Download the profile using Safari</li><li>Go to <strong>Settings → General → VPN & Device Management</strong> and install</li><li><strong>iOS only:</strong> Enable trust in <strong>Settings → General → About → Certificate Trust Settings</strong></li></ol></div></div>
   <div class="platform-content" data-platform="android">
     <div class="callout callout-info">
       <div class="warning-box mb-1">
@@ -51,7 +103,8 @@ curl "https://openauthority.dev/api/export?format=json"   # signed release with 
     </div>
   </div>
   <div class="platform-content" data-platform="windows"><div class="callout callout-info"><div class="callout-title">Windows Installation</div><p class="text-sm c-secondary mb-075">Download the <strong>ZIP archive</strong>:</p><ol class="pl-125 text-sm c-secondary"><li>Extract the ZIP</li><li>For each .crt: Double-click → Install Certificate → Local Machine → Trusted Root CAs</li></ol><p class="text-sm c-secondary mt-1"><strong>PowerShell (Admin):</strong></p><pre>Get-ChildItem *.crt | ForEach-Object { Import-Certificate -FilePath $_.FullName -CertStoreLocation Cert:\LocalMachine\Root }</pre></div></div>
-  <div class="platform-content" data-platform="linux"><div class="callout callout-info"><div class="callout-title">Linux Installation</div><p class="text-sm c-secondary mb-05"><strong>Debian/Ubuntu:</strong></p><pre>sudo cp openauthority-trust-store.pem /usr/local/share/ca-certificates/openauthority.crt
-sudo update-ca-certificates</pre><p class="text-sm c-secondary mt-1 mb-05"><strong>Fedora/RHEL:</strong></p><pre>sudo cp openauthority-trust-store.pem /etc/pki/ca-trust/source/anchors/
-sudo update-ca-trust</pre></div></div>
+  <div class="platform-content" data-platform="linux"><div class="callout callout-info"><div class="callout-title">Linux Installation</div><p class="text-sm c-secondary mb-05"><strong>Fedora/RHEL/Arch (p11-kit, enforces purposes):</strong></p><pre id="installP11kit">curl -o openauthority.p11-kit "https://openauthority.dev/api/export?format=p11-kit"
+sudo cp openauthority.p11-kit /etc/pki/ca-trust/source/
+sudo update-ca-trust</pre><p class="text-sm c-secondary mt-1 mb-05"><strong>OpenSSL applications (enforces purposes):</strong> point <code>CAfile</code> or <code>SSL_CERT_FILE</code> at the <strong>OpenSSL</strong> download.</p><p class="text-sm c-secondary mt-1 mb-05"><strong>Debian/Ubuntu</strong> (trusts each CA for all purposes): extract the <strong>ZIP archive</strong> and run</p><pre>sudo cp *.crt /usr/local/share/ca-certificates/
+sudo update-ca-certificates</pre></div></div>
 </div>
