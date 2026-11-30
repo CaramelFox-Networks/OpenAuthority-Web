@@ -1459,3 +1459,10 @@ a.cert-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .enroll-steps { grid-template-columns: minmax(0, 1fr); }
 .enroll-step { min-width: 0; }
 #dnsRecord { white-space: pre-wrap; word-break: break-all; }
+
+/* An odd tile before a full-width row would leave an empty cell in two columns */
+@media (max-width: 760px) {
+  .kv-grid > .kv:not(.kv-wide):nth-child(odd):has(+ .kv-wide) { grid-column: 1 / -1; }
+}
+/* Lifecycle events show only their explanation in the target column */
+.cell-target .cell-note:first-child { margin-top: 0; color: var(--ink-2); }

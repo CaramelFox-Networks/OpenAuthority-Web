@@ -122,6 +122,14 @@ function entryNoteHtml(l) {
   return note ? `<div class="cell-note">${esc(note)}</div>` : '';
 }
 
+// Lifecycle events target the CA's subject DN, which the CA column / dialog title already show
+function entryTargetHtml(l) {
+  const info = eventInfo(l.check_type);
+  const target = String(l.target ?? '');
+  const showTarget = info.check || !/\bCN=|\bO=/.test(target);
+  return (showTarget ? `<span class="mono-sm">${esc(target)}</span>` : '') + entryNoteHtml(l);
+}
+
 function entryLinksHtml(l) {
   const links = [];
   const ev = evidenceHash(l.details);
@@ -1128,7 +1136,7 @@ async function loadAuditLog() {
         <td data-label="Time">${fmtDateTime(l.checked_at)}</td>
         <td data-label="Event">${eventLabelHtml(l)}</td>
         <td data-label="CA"><a href="#ca/${num(l.ca_id)}" data-id="${num(l.ca_id)}">${esc(extractCN(l.subject))}</a></td>
-        <td data-label="Target" class="cell-target"><span class="mono-sm">${esc(l.target)}</span>${entryNoteHtml(l)}</td>
+        <td data-label="Target" class="cell-target">${entryTargetHtml(l)}</td>
         <td data-label="Result">${eventResultHtml(l)}</td>
         <td data-label="Log">${entryLinksHtml(l)}</td>
       </tr>`).join('') + '</tbody></table></div>';
@@ -1227,15 +1235,23 @@ async function loadReleaseInfo() {
     const releaseId = res.headers.get('X-Release-Id');
     const checkpointId = res.headers.get('X-Checkpoint-Id');
     const root = res.headers.get('X-Tree-Root');
+    const treeSize = res.headers.get('X-Tree-Size');
+    // The signed manifest's contentHash, also sent as a header: check the download against it
+    const contentHash = (res.headers.get('X-Content-Hash') || '').toLowerCase();
+    const hashNote = !contentHash
+      ? 'Compare with <code>contentHash</code> in the signed release.'
+      : contentHash === digest
+        ? '<span class="result result-pass">✓ Matches the signed release’s <code>contentHash</code></span>'
+        : `<span class="result result-fail">✗ Does not match the signed release’s <code>contentHash</code> (${shortHash(contentHash, 16)})</span>`;
 
     box.innerHTML = `
       <div class="release-head"><span class="eyebrow-sm">Current release</span>${releaseId ? `<span class="release-id">#${esc(releaseId)}</span>` : ''}</div>
       <div class="kv-grid compact">
         <div class="kv"><div class="detail-label">CAs included</div><div class="kv-value big">${fmtNum(count)}</div></div>
-        <div class="kv"><div class="detail-label">Checkpoint</div><div class="kv-value big">${checkpointId ? `#${esc(checkpointId)}` : '—'}</div></div>
+        <div class="kv"><div class="detail-label">Checkpoint</div><div class="kv-value big">${checkpointId ? `#${esc(checkpointId)}` : '—'}</div>${treeSize ? `<div class="kv-note">Tree size ${fmtNum(treeSize)}</div>` : ''}</div>
         ${root ? `<div class="kv kv-wide"><div class="detail-label">Tree root ${copyBtnHtml(root, 'tree root')}</div><code class="kv-hash">${esc(root)}</code></div>` : ''}
         <div class="kv kv-wide"><div class="detail-label">PEM bundle SHA-256 ${copyBtnHtml(digest, 'bundle hash')}</div><code class="kv-hash">${esc(digest)}</code>
-          <div class="kv-note">Compare with <code>contentHash</code> in the signed release.</div></div>
+          <div class="kv-note">${hashNote}</div></div>
       </div>`;
   } catch (e) {
     if (isAbort(e)) return;
@@ -1493,7 +1509,7 @@ function renderAuditPage() {
     <tr>
       <td data-label="Time">${fmtDateTime(l.checked_at)}</td>
       <td data-label="Event">${eventLabelHtml(l)}</td>
-      <td data-label="Target" class="cell-target"><span class="mono-sm">${esc(l.target)}</span>${entryNoteHtml(l)}</td>
+      <td data-label="Target" class="cell-target">${entryTargetHtml(l)}</td>
       <td data-label="Result">${eventResultHtml(l)}</td>
       <td data-label="Log">${entryLinksHtml(l)}</td>
     </tr>
