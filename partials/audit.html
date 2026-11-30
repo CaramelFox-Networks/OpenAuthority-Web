@@ -1,14 +1,45 @@
 <div class="card">
   <div class="card-header">
-    <h2 class="card-title">Verification Audit Log</h2>
-    <p class="card-description">Complete history of all verification checks. Logs are cryptographically signed for integrity verification.</p>
+    <h2 class="card-title">Transparency log</h2>
+    <p class="card-description">Every verification and status change is appended to an RFC 6962 Merkle tree. Signed checkpoints of the tree are anchored in Sigstore Rekor and with an RFC 3161 timestamp authority.</p>
   </div>
-  <div class="export-actions">
-    <a href="/api/audit/export?format=json" class="btn btn-secondary"><svg class="icon-sm"><use href="#i-download"/></svg>Export JSON</a>
-    <a href="/api/audit/export?format=csv" class="btn btn-secondary"><svg class="icon-sm"><use href="#i-doc"/></svg>Export CSV</a>
-    <button class="btn btn-secondary" id="verifyAuditBtn"><svg class="icon-sm"><use href="#i-check"/></svg>Verify Integrity</button>
+  <div id="treeHead" class="kv-grid" aria-live="polite"><div class="loading"><div class="spinner"></div>Loading tree head...</div></div>
+  <div class="export-actions mt-1">
+    <button class="btn btn-secondary" id="verifyAuditBtn"><svg class="icon-sm" aria-hidden="true"><use href="#i-check"/></svg>Run integrity check</button>
+    <a href="/api/transparency/public-key" class="btn btn-secondary" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-lock"/></svg>Signing key</a>
+    <a href="/api/transparency/tree-head" class="btn btn-secondary" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-code"/></svg>Tree head JSON</a>
   </div>
-  <div id="auditVerifyResult" class="mt-1"></div>
-  <div id="auditLog" class="mt-1"><div class="loading"><div class="spinner"></div>Loading audit log...</div></div>
+  <div id="auditVerifyResult" class="mt-1" aria-live="polite"></div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Checkpoints</h2>
+    <p class="card-description">Each checkpoint signs the tree's size and root hash and chains to the previous checkpoint.</p>
+  </div>
+  <div id="checkpointList" class="checkpoint-list"><div class="loading"><div class="spinner"></div>Loading checkpoints...</div></div>
+  <div id="checkpointPagination" class="pagination"></div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Log entries</h2>
+    <p class="card-description">DNS and RDAP checks, with the raw evidence behind each one, and every enrollment, promotion, revocation and expiry.</p>
+  </div>
+  <div class="export-actions mb-1">
+    <a href="/api/audit/export?format=json" class="btn btn-secondary"><svg class="icon-sm" aria-hidden="true"><use href="#i-download"/></svg>Export JSON</a>
+    <a href="/api/audit/export?format=csv" class="btn btn-secondary"><svg class="icon-sm" aria-hidden="true"><use href="#i-doc"/></svg>Export CSV</a>
+  </div>
+  <div id="auditLog"><div class="loading"><div class="spinner"></div>Loading log entries...</div></div>
   <div id="auditPagination" class="pagination"></div>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Verify it yourself</h2><p class="card-description">The integrity check above is the operator checking itself. Independent verification is what counts.</p></div>
+  <ol class="verify-steps">
+    <li>Download the full log with <a href="/api/audit/export?format=json">Export JSON</a>. Each entry's leaf hash is <code>SHA-256(0x00 || JCS(entry))</code>, using RFC 8785 canonical JSON.</li>
+    <li>Rebuild the RFC 6962 tree and compare its root with every checkpoint. Check each checkpoint's ECDSA P-256 signature with the <a href="/api/transparency/public-key" target="_blank" rel="noopener">signing key</a>, and its chain to the previous one.</li>
+    <li>Look up each checkpoint's Rekor entry and confirm it records the same checkpoint hash.</li>
+    <li>Or run the <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/README.md" target="_blank" rel="noopener">independent monitor</a>, which does all of this, re-checks the raw DNS and RDAP evidence, and validates DNSSEC to the root.</li>
+  </ol>
 </div>

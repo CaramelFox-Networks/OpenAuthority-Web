@@ -51,7 +51,7 @@
         <button class="tab active" data-tab="home" aria-current="page">Home</button>
         <button class="tab" data-tab="upload">Enroll CA</button>
         <button class="tab" data-tab="certificates">Trust Store</button>
-        <button class="tab" data-tab="audit">Audit Log</button>
+        <button class="tab" data-tab="audit">Transparency</button>
         <button class="tab" data-tab="export">Export</button>
         <button class="tab" data-tab="faq">FAQ</button>
         <button class="tab" data-tab="about">About</button>
@@ -92,6 +92,13 @@ every 24h <span class="tok-v">● active</span></pre>
         </figure>
       </section>
 
+      <section class="live-stats" id="liveStats" aria-label="Live status of the transparency log" hidden>
+        <div class="stat"><span class="stat-label"><span class="live-dot" aria-hidden="true"></span>Log entries</span><span class="stat-value" data-stat="entries">—</span></div>
+        <div class="stat"><span class="stat-label">Last signed checkpoint</span><span class="stat-value" data-stat="checkpoint">—</span></div>
+        <div class="stat"><span class="stat-label">CAs enrolled</span><span class="stat-value" data-stat="cas">—</span></div>
+        <a class="stat stat-link" href="#audit" data-switch-tab="audit">View the transparency log<span aria-hidden="true">→</span></a>
+      </section>
+
       <section class="section">
         <div class="section-header"><p class="section-label">§ 01 — Design</p><h2>Core design principles</h2><p>Applying least-privilege and blast-radius reduction principles to certificate authority trust.</p></div>
         <div class="features">
@@ -103,12 +110,12 @@ every 24h <span class="tok-v">● active</span></pre>
           <div class="feature">
             <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-clock"/></svg></span><span class="feature-num">02</span></div>
             <h3>Continuous verification</h3>
-            <p>Eligibility is continuously re-verified through DNS-based ownership checks. Probationary CAs are checked every 6 hours and active CAs every 24 hours to ensure trust assertions remain current.</p>
+            <p>Eligibility is continuously re-verified through DNS (and RDAP for IP ranges), and two independent public resolvers must agree. Probationary CAs are checked every 6 hours and active CAs every 24 hours; three failures in a row revoke a CA.</p>
           </div>
           <div class="feature">
             <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-doc"/></svg></span><span class="feature-num">03</span></div>
-            <h3>Limited blast radius</h3>
-            <p>The design focuses on reducing compromise impact rather than assuming perfect prevention. If a CA is compromised, issuance scope remains constrained to domains within its verified eligibility boundaries.</p>
+            <h3>Transparent by construction</h3>
+            <p>Every check and status change is appended to an RFC 6962 transparency log, with signed checkpoints anchored in Sigstore Rekor. Trust store releases are derived from the log, so anyone can verify what was trusted and why.</p>
           </div>
         </div>
       </section>
@@ -137,10 +144,10 @@ every 24h <span class="tok-v">● active</span></pre>
       <section class="section">
         <div class="section-header"><p class="section-label">§ 03 — Process</p><h2>How OpenAuthority works</h2><p>An experimental constrained-trust workflow combining DNS-based eligibility verification with mandatory issuance boundaries.</p></div>
         <ol class="steps">
-          <li class="step"><div class="step-number">Step 01</div><div class="step-content"><h4>Create your root CA with name constraints</h4><p>Generate a root CA certificate that includes Name Constraints—limiting which domains it can sign for. This is mandatory.</p></div></li>
-          <li class="step"><div class="step-number">Step 02</div><div class="step-content"><h4>Prove domain ownership via DNS</h4><p>Publish a TXT record containing your CA's SHA-512 fingerprint at <code>_openauthority.yourdomain.com</code>.</p></div></li>
-          <li class="step"><div class="step-number">Step 03</div><div class="step-content"><h4>Pass the 7-day probationary period</h4><p>Your CA enters a probationary period where we verify the DNS record every 6 hours for 7 days.</p></div></li>
-          <li class="step"><div class="step-number">Step 04</div><div class="step-content"><h4>Join the trust store</h4><p>Once verified, your CA is included in the OpenAuthority trust store for anyone to download.</p></div></li>
+          <li class="step"><div class="step-number">Step 01</div><div class="step-content"><h4>Create your root CA with name constraints</h4><p>Generate a root CA certificate with a <strong>critical</strong> Name Constraints extension, limiting which domains (and IP ranges) it can sign for. This is mandatory.</p></div></li>
+          <li class="step"><div class="step-number">Step 02</div><div class="step-content"><h4>Prove domain ownership via DNS</h4><p>Publish a TXT record containing your CA's SHA-512 fingerprint at <code>_openauthority.yourdomain.com</code>. Two independent public resolvers must both see it.</p></div></li>
+          <li class="step"><div class="step-number">Step 03</div><div class="step-content"><h4>Pass the 7-day probationary period</h4><p>Your CA is checked every 6 hours and needs 7 days and 28 successful checks to become active.</p></div></li>
+          <li class="step"><div class="step-number">Step 04</div><div class="step-content"><h4>Join the trust store</h4><p>Active CAs are re-checked daily and included in each signed trust store release for anyone to download and verify.</p></div></li>
         </ol>
       </section>
 

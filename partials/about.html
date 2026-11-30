@@ -5,7 +5,6 @@
   <p>OpenAuthority is an evolving infrastructure experiment focused on constrained trust scope, continuous eligibility verification, and operational blast-radius reduction within certificate authority systems.</p>
 </div>
 
-<br>
 
 <div class="card mb-15">
   <div class="card-header"><h2 class="card-title">Operator</h2></div>
@@ -15,8 +14,10 @@
 <div class="card mb-15">
   <div class="card-header"><h2 class="card-title">Infrastructure</h2></div>
   <ul class="c-secondary pl-125">
-    <li>Hosted entirely on <strong>Cloudflare</strong> (Pages + Service Workers)</li>
-    <li>DNS verification queries run through various DNS-over-HTTPS servers</li>
+    <li>Hosted entirely on <strong>Cloudflare</strong>: Pages for this site, a Worker and D1 database for the API</li>
+    <li>DNS checks use two independent public resolvers (of Cloudflare, Google and Quad9) that must agree; the operator's own resolver is recorded as a witness but never counts</li>
+    <li>Checkpoints of the transparency log are anchored in <strong>Sigstore Rekor</strong> and with an <strong>RFC 3161</strong> timestamp authority</li>
+    <li>An <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/README.md" target="_blank" rel="noopener" class="c-primary">independent monitor</a> re-verifies the whole log, every anchor and the evidence, and posts failures to Discord</li>
     <li>No user accounts, no authentication system to compromise</li>
   </ul>
 </div>
@@ -32,9 +33,10 @@
   <p class="c-secondary mb-1">OpenAuthority explores how least-privilege infrastructure principles might apply to certificate authority trust systems:</p>
   <ul class="c-secondary pl-125">
     <li><strong>Constrained authority scope:</strong> Every CA is limited to explicitly eligible domains through mandatory name constraints, reducing unnecessary issuance authority.</li>
-    <li><strong>Continuous eligibility verification:</strong> Domain eligibility assertions are periodically re-validated through DNS-based verification checks.</li>
+    <li><strong>Continuous eligibility verification:</strong> Domain eligibility is re-validated every 6 to 24 hours through DNS (and RDAP for IP ranges). A CA leaves exports after 48 hours without a successful check and is revoked after 3 consecutive failures.</li>
     <li><strong>Minimal attack surface:</strong> No user accounts, no passwords, no database of personal information. Infrastructure runs on Cloudflare's edge network.</li>
-    <li><strong>Full audit trail:</strong> Every verification check is logged with cryptographic integrity verification.</li>
+    <li><strong>Full audit trail:</strong> Every check and status change is an entry in an append-only RFC 6962 transparency log, with the raw DNS and RDAP evidence kept for each check.</li>
+    <li><strong>Verifiable releases:</strong> Trust store exports are derived from the log, signed and reproducible, so anyone can check what was included and why.</li>
   </ul>
 </div>
 
@@ -54,11 +56,23 @@
     <li>Usage analytics</li>
     <li>Any personally identifiable information</li>
   </ul>
-  <p class="c-secondary mt-1 text-sm">Cloudflare, as our infrastructure provider, may collect standard web traffic data per their <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" class="c-primary">privacy policy</a>.</p>
+  <p class="c-secondary mt-1 text-sm">Cloudflare, as our infrastructure provider, may collect standard web traffic data per their <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener" class="c-primary">privacy policy</a>.</p>
+</div>
+
+<div class="card mb-15">
+  <div class="card-header"><h2 class="card-title">Documentation</h2></div>
+  <ul class="doc-links">
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/OpenAuthority%20Whitepaper.pdf" target="_blank" rel="noopener"><strong>Whitepaper</strong><span>The design of OpenAuthority (PDF)</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/THREAT_MODEL.md" target="_blank" rel="noopener"><strong>Threat model</strong><span>What the system defends against, and what it trusts</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/TRUST_STORE_RELEASES.md" target="_blank" rel="noopener"><strong>Trust store releases</strong><span>Release format and how to verify one</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/VERIFICATION_EVIDENCE.md" target="_blank" rel="noopener"><strong>Verification evidence</strong><span>The raw DNS and RDAP records kept for each check</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/LOG_EPOCHS.md" target="_blank" rel="noopener"><strong>Log epochs</strong><span>Log resets, and where the current log begins</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/SECURITY.md" target="_blank" rel="noopener"><strong>Security policy</strong><span>How to report a vulnerability</span></a></li>
+  </ul>
 </div>
 
 <div class="card">
   <div class="card-header"><h2 class="card-title">Contact</h2></div>
   <p class="c-secondary">Join our community on Discord for questions, feedback, or support:</p>
-  <a href="https://discord.gg/SsQxmu8sQU" target="_blank" class="btn btn-primary mt-1"><svg class="icon mr-05"><use href="#i-discord"/></svg>Join Discord</a>
+  <a href="https://discord.gg/SsQxmu8sQU" target="_blank" rel="noopener" class="btn btn-primary mt-1"><svg class="icon mr-05"><use href="#i-discord"/></svg>Join Discord</a>
 </div>
