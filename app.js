@@ -142,14 +142,23 @@ function entryLinksHtml(l) {
 }
 
 // ============================================
-// DNSSEC (read from each CA's DNS check evidence)
+// DNSSEC
 // ============================================
-// Every DNS check's evidence records the service's own DNSSEC validation at
-// check time as dnssec.status: proven | unsigned | unsupported | invalid.
-// Evidence is immutable, so documents are cached by hash for the page's life.
+// The API records DNSSEC at check time in each DNS check's evidence
+// (dnssec.status: proven | unsigned | unsupported | invalid), and since release
+// format 3 the signed trust store release states each included CA's status:
+//   dnssec: { status: proven | partial | none, domains: [{ domain, status }] }
+// taken from the latest *successful* check of each domain ("not recorded" for
+// evidence from before check-time validation).
+//
+// The release is the source of truth for the CAs it includes. CAs outside it
+// (probationary ones, or any CA while the release predates format 3) are worked
+// out from the evidence with the same rule. Evidence is immutable, so it is
+// cached by hash.
 
 const evidenceCache = new Map(); // sha256 -> Promise<object|null>
 const caDnssecCache = new Map(); // CA id -> Promise<summary>
+let releaseDnssecPromise = null;  // Promise<{ releaseId, map: Map<caId, dnssec> }>
 
 function fetchEvidence(hash) {
   if (!evidenceCache.has(hash)) {
@@ -161,45 +170,89 @@ function fetchEvidence(hash) {
   return evidenceCache.get(hash);
 }
 
+function releaseDnssec() {
+  if (!releaseDnssecPromise) {
+    releaseDnssecPromise = fetch('/api/export?format=json')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        const map = new Map();
+        for (const c of d?.manifest?.certificates || []) {
+          if (c?.dnssec?.status) map.set(String(c.ca_id), c.dnssec);
+        }
+        return { releaseId: d?.release?.id ?? d?.manifest?.release_id ?? null, map };
+      })
+      .catch(() => ({ releaseId: null, map: new Map() }));
+  }
+  return releaseDnssecPromise;
+}
+
 const DNSSEC_STATES = {
   proven: { label: 'Signed answer validated to the root', tone: 'good' },
   unsigned: { label: 'Zone not signed: resolver agreement only', tone: 'neutral' },
   unsupported: { label: 'Signed with an algorithm that can’t be checked here', tone: 'neutral' },
   invalid: { label: 'Signatures did not validate', tone: 'bad' },
-  recorded: { label: 'Signing chain recorded; checked before validation at check time', tone: 'neutral' },
-  unknown: { label: 'No evidence recorded for this check', tone: 'neutral' }
+  'not recorded': { label: 'Checked before DNSSEC was validated at check time', tone: 'neutral' }
 };
 const dnssecState = status => DNSSEC_STATES[status] || { label: String(status), tone: 'neutral' };
 
-function dnssecFromEvidence(ev) {
-  if (!ev) return { status: 'unknown' };
-  if (ev.dnssec?.status) return { status: String(ev.dnssec.status), detail: ev.dnssec.detail || '' };
-  // Evidence from before check-time validation: the chain may be recorded, but no verdict
-  return { status: (ev.dnssec_chain || []).length ? 'recorded' : 'unknown' };
+const overallDnssec = domains => {
+  const proven = domains.filter(d => d.status === 'proven').length;
+  return proven && proven === domains.length ? 'proven' : proven ? 'partial' : 'none';
+};
+
+// Same rule as the release: the latest successful DNS check of each domain
+async function dnssecFromLog(entries) {
+  const latest = new Map();
+  for (const l of entries) { // newest first
+    if (l.check_type === 'dns' && l.success && !latest.has(l.target)) latest.set(l.target, l);
+  }
+  const domains = await Promise.all([...latest.values()].map(async l => {
+    const hash = evidenceHash(l.details);
+    const ev = hash ? await fetchEvidence(hash) : null;
+    return {
+      domain: l.target,
+      status: typeof ev?.dnssec?.status === 'string' ? ev.dnssec.status : 'not recorded',
+      detail: ev?.dnssec?.detail || '',
+      checkedAt: l.checked_at,
+      evidence: hash
+    };
+  }));
+  domains.sort((a, b) => (a.domain < b.domain ? -1 : 1));
+  return domains;
 }
 
-// DNSSEC status of a CA: the latest DNS check for each domain it was checked for.
-// `logs` (newest first) can be passed in when already loaded, e.g. by the dialog.
+function summarize(domains, source, release) {
+  return {
+    status: release?.status || overallDnssec(domains),
+    domains,
+    proven: domains.filter(d => d.status === 'proven').length,
+    total: domains.length,
+    source
+  };
+}
+
+// DNSSEC status of a CA. `logs` (newest first) can be passed when already loaded.
 function caDnssec(caId, logs) {
   const key = String(num(caId));
   if (!logs && caDnssecCache.has(key)) return caDnssecCache.get(key);
   const p = (async () => {
+    const { releaseId, map } = await releaseDnssec();
+    const fromRelease = map.get(key);
+    if (fromRelease && !logs) {
+      const domains = (fromRelease.domains || []).map(d => ({ domain: d.domain, status: d.status }));
+      return { ...summarize(domains, 'release', fromRelease), releaseId };
+    }
     let entries = logs;
     if (!entries) {
       const res = await fetch(`/api/audit?ca_id=${num(caId)}&limit=50`);
       if (!res.ok) throw new Error(`Request failed (${res.status})`);
       entries = (await res.json()).logs || [];
     }
-    const latest = new Map();
-    for (const l of entries) {
-      if (l.check_type === 'dns' && !latest.has(l.target)) latest.set(l.target, l);
-    }
-    const domains = await Promise.all([...latest.values()].map(async l => {
-      const hash = evidenceHash(l.details);
-      const d = hash ? dnssecFromEvidence(await fetchEvidence(hash)) : { status: 'unknown' };
-      return { domain: l.target, checkedAt: l.checked_at, evidence: hash, ...d };
-    }));
-    return { domains, proven: domains.filter(d => d.status === 'proven').length, total: domains.length };
+    const domains = await dnssecFromLog(entries);
+    // In the dialog: per-domain detail from the evidence, overall status from the signed release when it has one
+    return fromRelease
+      ? { ...summarize(domains, 'release', fromRelease), releaseId }
+      : summarize(domains, 'evidence');
   })();
   if (!logs) {
     caDnssecCache.set(key, p);
@@ -209,20 +262,26 @@ function caDnssec(caId, logs) {
 }
 
 function dnssecBadgeHtml(s) {
-  if (!s || !s.proven) return '';
-  const all = s.proven === s.total;
+  if (!s || (s.status !== 'proven' && s.status !== 'partial')) return '';
+  const all = s.status === 'proven';
+  const from = s.source === 'release' ? 'the signed trust store release' : 'the check evidence';
   const title = all
-    ? 'The latest DNS check for every permitted domain was a DNSSEC-signed answer, validated to the root'
-    : `${s.proven} of ${s.total} domains had a DNSSEC-validated answer at their latest check`;
+    ? `Every domain's latest successful DNS check was a DNSSEC-signed answer validated to the root (from ${from})`
+    : `${s.proven} of ${s.total} domains had a DNSSEC-validated answer at their latest successful check (from ${from})`;
   return `<span class="dnssec-badge${all ? '' : ' partial'}" title="${esc(title)}"><svg class="icon-sm" aria-hidden="true"><use href="#i-shield-check"/></svg>DNSSEC${all ? '' : ` · ${s.proven}/${s.total}`}</span>`;
 }
 
 function dnssecSectionHtml(s) {
-  if (!s.total) return '<p class="text-sm c-secondary">This CA has no DNS checks.</p>';
-  const all = s.proven === s.total;
-  const intro = all
-    ? `<p class="dnssec-summary ok">✓ ${s.total === 1 ? 'Its domain is' : `All ${s.total} domains are`} DNSSEC-signed, and the latest check validated each signed answer to the root. These checks are provable, not just reported.</p>`
-    : `<p class="dnssec-summary">${s.proven ? `${s.proven} of ${s.total} domains are DNSSEC-validated.` : 'No domain had a DNSSEC-validated answer at its latest check.'} Checks on unsigned zones rely on two independent resolvers agreeing; signing the zone makes them provable.</p>`;
+  if (!s.total) return '<p class="text-sm c-secondary">This CA has no successful DNS checks yet.</p>';
+  const pending = s.domains.filter(d => d.status === 'not recorded').length;
+  const intro = s.status !== 'proven' && pending === s.total - s.proven && pending
+    ? `<p class="dnssec-summary">${s.proven ? `${s.proven} of ${s.total} domains are DNSSEC-validated. ` : ''}${pending === 1 && s.total === 1 ? 'Its latest successful check' : `The latest successful check of ${pending === s.total ? 'each domain' : `the other ${pending}`}`} ran before DNSSEC was validated at check time, so no DNSSEC status is recorded yet. The next check will record one.</p>`
+    : s.status === 'proven'
+    ? `<p class="dnssec-summary ok">✓ ${s.total === 1 ? 'Its domain is' : `All ${s.total} domains are`} DNSSEC-signed, and the latest successful check validated each signed answer to the root. These checks are provable, not just reported.</p>`
+    : `<p class="dnssec-summary">${s.proven ? `${s.proven} of ${s.total} domains are DNSSEC-validated.` : 'No domain had a DNSSEC-validated answer at its latest successful check.'} Checks on unsigned zones rely on two independent resolvers agreeing; signing the zone makes them provable.</p>`;
+  const source = s.source === 'release'
+    ? `<p class="kv-note mb-05">Overall status as stated in the signed trust store release${s.releaseId ? ` #${esc(s.releaseId)}` : ''}; the monitor checks it against the evidence.</p>`
+    : '<p class="kv-note mb-05">No signed release states this CA’s DNSSEC status yet, so this is read from the check evidence.</p>';
   const rows = s.domains.map(d => {
     const st = dnssecState(d.status);
     const meta = [
@@ -235,7 +294,7 @@ function dnssecSectionHtml(s) {
       ${meta ? `<div class="kv-note">${meta}</div>` : ''}
     </div>`;
   }).join('');
-  return `${intro}<div class="dnssec-list">${rows}</div>`;
+  return `${intro}${source}<div class="dnssec-list">${rows}</div>`;
 }
 
 // ============================================
@@ -849,14 +908,14 @@ function verificationListHtml(verifications) {
   const dns = Array.isArray(verifications) ? verifications : (verifications?.dns || []);
   const ip = Array.isArray(verifications) ? [] : (verifications?.ip || []);
   const items = [
-    ...dns.map(v => ({ kind: 'DNS', target: v.domain, ok: v.success, error: v.error })),
+    ...dns.map(v => ({ kind: 'DNS', target: v.domain, ok: v.success, error: v.error, dnssec: v.dnssec })),
     ...ip.map(v => ({ kind: 'RDAP', target: v.ip, ok: v.success, error: v.error }))
   ];
   if (!items.length) return '';
   return `<ul class="check-list">${items.map(i => `
     <li class="${i.ok ? 'ok' : 'fail'}">
       <span class="check-mark" aria-hidden="true">${i.ok ? '✓' : '✗'}</span>
-      <span><span class="check-kind">${esc(i.kind)}</span> <code>${esc(i.target)}</code>${i.ok ? '' : ` — ${esc(i.error || 'failed')}`}</span>
+      <span><span class="check-kind">${esc(i.kind)}</span> <code>${esc(i.target)}</code>${i.ok ? '' : ` — ${esc(i.error || 'failed')}`}${i.dnssec ? ` <span class="check-dnssec${i.dnssec === 'proven' ? ' ok' : ''}">DNSSEC: ${esc(i.dnssec)}</span>` : ''}</span>
     </li>`).join('')}</ul>`;
 }
 
