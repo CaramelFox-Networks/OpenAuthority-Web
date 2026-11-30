@@ -1448,6 +1448,7 @@ async function loadCertificateDetails(id) {
     <div class="cert-constraints mb-15">
       <div class="cert-constraints-label">Name Constraints</div>
       <div class="constraint-tags">${constraintTagsHtml(c)}</div>
+      ${(c.name_constraints_ip || []).length ? '' : `<p class="constraint-note">No IP ranges are listed, so this CA is not limited by IP address. <a href="#faq" data-switch-tab="faq">Why IP addresses are treated differently</a></p>`}
     </div>
     <div class="modal-section-title">Identity</div>
     <div class="id-list mb-15">
