@@ -76,7 +76,9 @@ const copyBtnHtml = (value, label) =>
 
 function constraintTagsHtml(c) {
   return (c.name_constraints_dns || []).map(d => `<span class="constraint-tag">DNS: ${esc(d)}</span>`).join('') +
-    (c.name_constraints_ip || []).map(ip => `<span class="constraint-tag">IP: ${esc(ip)}</span>`).join('');
+    (c.name_constraints_ip || []).map(ip => `<span class="constraint-tag">IP: ${esc(ip)}</span>`).join('') +
+    // Permitted rfc822Name constraints; each falls under a permitted DNS name, so DNS verification covers it
+    (c.name_constraints_email || []).map(e => `<span class="constraint-tag" title="Email (rfc822Name) constraint, covered by the DNS verification of its domain">Email: ${esc(e)}</span>`).join('');
 }
 
 // ============================================
