@@ -142,6 +142,162 @@ function entryLinksHtml(l) {
 }
 
 // ============================================
+// DNSSEC
+// ============================================
+// The API records DNSSEC at check time in each DNS check's evidence
+// (dnssec.status: proven | unsigned | unsupported | invalid), and since release
+// format 3 the signed trust store release states each included CA's status:
+//   dnssec: { status: proven | partial | none, domains: [{ domain, status }] }
+// taken from the latest *successful* check of each domain ("not recorded" for
+// evidence from before check-time validation).
+//
+// The release is the source of truth for the CAs it includes. CAs outside it
+// (probationary ones, or any CA while the release predates format 3) are worked
+// out from the evidence with the same rule. Evidence is immutable, so it is
+// cached by hash.
+
+const evidenceCache = new Map(); // sha256 -> Promise<object|null>
+const caDnssecCache = new Map(); // CA id -> Promise<summary>
+let releaseDnssecPromise = null;  // Promise<{ releaseId, map: Map<caId, dnssec> }>
+
+function fetchEvidence(hash) {
+  if (!evidenceCache.has(hash)) {
+    const p = fetch(`/api/evidence/${hash}`)
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => null);
+    evidenceCache.set(hash, p);
+  }
+  return evidenceCache.get(hash);
+}
+
+function releaseDnssec() {
+  if (!releaseDnssecPromise) {
+    releaseDnssecPromise = fetch('/api/export?format=json')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        const map = new Map();
+        for (const c of d?.manifest?.certificates || []) {
+          if (c?.dnssec?.status) map.set(String(c.ca_id), c.dnssec);
+        }
+        return { releaseId: d?.release?.id ?? d?.manifest?.release_id ?? null, map };
+      })
+      .catch(() => ({ releaseId: null, map: new Map() }));
+  }
+  return releaseDnssecPromise;
+}
+
+const DNSSEC_STATES = {
+  proven: { label: 'Signed answer validated to the root', tone: 'good' },
+  unsigned: { label: 'Zone not signed: resolver agreement only', tone: 'neutral' },
+  unsupported: { label: 'Signed with an algorithm that can’t be checked here', tone: 'neutral' },
+  invalid: { label: 'Signatures did not validate', tone: 'bad' },
+  'not recorded': { label: 'Checked before DNSSEC was validated at check time', tone: 'neutral' }
+};
+const dnssecState = status => DNSSEC_STATES[status] || { label: String(status), tone: 'neutral' };
+
+const overallDnssec = domains => {
+  const proven = domains.filter(d => d.status === 'proven').length;
+  return proven && proven === domains.length ? 'proven' : proven ? 'partial' : 'none';
+};
+
+// Same rule as the release: the latest successful DNS check of each domain
+async function dnssecFromLog(entries) {
+  const latest = new Map();
+  for (const l of entries) { // newest first
+    if (l.check_type === 'dns' && l.success && !latest.has(l.target)) latest.set(l.target, l);
+  }
+  const domains = await Promise.all([...latest.values()].map(async l => {
+    const hash = evidenceHash(l.details);
+    const ev = hash ? await fetchEvidence(hash) : null;
+    return {
+      domain: l.target,
+      status: typeof ev?.dnssec?.status === 'string' ? ev.dnssec.status : 'not recorded',
+      detail: ev?.dnssec?.detail || '',
+      checkedAt: l.checked_at,
+      evidence: hash
+    };
+  }));
+  domains.sort((a, b) => (a.domain < b.domain ? -1 : 1));
+  return domains;
+}
+
+function summarize(domains, source, release) {
+  return {
+    status: release?.status || overallDnssec(domains),
+    domains,
+    proven: domains.filter(d => d.status === 'proven').length,
+    total: domains.length,
+    source
+  };
+}
+
+// DNSSEC status of a CA. `logs` (newest first) can be passed when already loaded.
+function caDnssec(caId, logs) {
+  const key = String(num(caId));
+  if (!logs && caDnssecCache.has(key)) return caDnssecCache.get(key);
+  const p = (async () => {
+    const { releaseId, map } = await releaseDnssec();
+    const fromRelease = map.get(key);
+    if (fromRelease && !logs) {
+      const domains = (fromRelease.domains || []).map(d => ({ domain: d.domain, status: d.status }));
+      return { ...summarize(domains, 'release', fromRelease), releaseId };
+    }
+    let entries = logs;
+    if (!entries) {
+      const res = await fetch(`/api/audit?ca_id=${num(caId)}&limit=50`);
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      entries = (await res.json()).logs || [];
+    }
+    const domains = await dnssecFromLog(entries);
+    // In the dialog: per-domain detail from the evidence, overall status from the signed release when it has one
+    return fromRelease
+      ? { ...summarize(domains, 'release', fromRelease), releaseId }
+      : summarize(domains, 'evidence');
+  })();
+  if (!logs) {
+    caDnssecCache.set(key, p);
+    p.catch(() => caDnssecCache.delete(key));
+  }
+  return p;
+}
+
+function dnssecBadgeHtml(s) {
+  if (!s || (s.status !== 'proven' && s.status !== 'partial')) return '';
+  const all = s.status === 'proven';
+  const from = s.source === 'release' ? 'the signed trust store release' : 'the check evidence';
+  const title = all
+    ? `Every domain's latest successful DNS check was a DNSSEC-signed answer validated to the root (from ${from})`
+    : `${s.proven} of ${s.total} domains had a DNSSEC-validated answer at their latest successful check (from ${from})`;
+  return `<span class="dnssec-badge${all ? '' : ' partial'}" title="${esc(title)}"><svg class="icon-sm" aria-hidden="true"><use href="#i-shield-check"/></svg>DNSSEC${all ? '' : ` · ${s.proven}/${s.total}`}</span>`;
+}
+
+function dnssecSectionHtml(s) {
+  if (!s.total) return '<p class="text-sm c-secondary">This CA has no successful DNS checks yet.</p>';
+  const pending = s.domains.filter(d => d.status === 'not recorded').length;
+  const intro = s.status !== 'proven' && pending === s.total - s.proven && pending
+    ? `<p class="dnssec-summary">${s.proven ? `${s.proven} of ${s.total} domains are DNSSEC-validated. ` : ''}${pending === 1 && s.total === 1 ? 'Its latest successful check' : `The latest successful check of ${pending === s.total ? 'each domain' : `the other ${pending}`}`} ran before DNSSEC was validated at check time, so no DNSSEC status is recorded yet. The next check will record one.</p>`
+    : s.status === 'proven'
+    ? `<p class="dnssec-summary ok">✓ ${s.total === 1 ? 'Its domain is' : `All ${s.total} domains are`} DNSSEC-signed, and the latest successful check validated each signed answer to the root. These checks are provable, not just reported.</p>`
+    : `<p class="dnssec-summary">${s.proven ? `${s.proven} of ${s.total} domains are DNSSEC-validated.` : 'No domain had a DNSSEC-validated answer at its latest successful check.'} Checks on unsigned zones rely on two independent resolvers agreeing; signing the zone makes them provable.</p>`;
+  const source = s.source === 'release'
+    ? `<p class="kv-note mb-05">Overall status as stated in the signed trust store release${s.releaseId ? ` #${esc(s.releaseId)}` : ''}; the monitor checks it against the evidence.</p>`
+    : '<p class="kv-note mb-05">No signed release states this CA’s DNSSEC status yet, so this is read from the check evidence.</p>';
+  const rows = s.domains.map(d => {
+    const st = dnssecState(d.status);
+    const meta = [
+      d.detail ? esc(d.detail) : '',
+      d.checkedAt ? `checked ${timeHtml(d.checkedAt)}` : '',
+      d.evidence ? `<a href="/api/evidence/${d.evidence}" target="_blank" rel="noopener">Evidence</a>` : ''
+    ].filter(Boolean).join(' · ');
+    return `<div class="dnssec-row">
+      <div class="dnssec-row-main"><code>${esc(d.domain)}</code><span class="event-badge tone-${cssToken(st.tone)}">${esc(st.label)}</span></div>
+      ${meta ? `<div class="kv-note">${meta}</div>` : ''}
+    </div>`;
+  }).join('');
+  return `${intro}${source}<div class="dnssec-list">${rows}</div>`;
+}
+
+// ============================================
 // REQUESTS
 // ============================================
 
@@ -752,14 +908,14 @@ function verificationListHtml(verifications) {
   const dns = Array.isArray(verifications) ? verifications : (verifications?.dns || []);
   const ip = Array.isArray(verifications) ? [] : (verifications?.ip || []);
   const items = [
-    ...dns.map(v => ({ kind: 'DNS', target: v.domain, ok: v.success, error: v.error })),
+    ...dns.map(v => ({ kind: 'DNS', target: v.domain, ok: v.success, error: v.error, dnssec: v.dnssec })),
     ...ip.map(v => ({ kind: 'RDAP', target: v.ip, ok: v.success, error: v.error }))
   ];
   if (!items.length) return '';
   return `<ul class="check-list">${items.map(i => `
     <li class="${i.ok ? 'ok' : 'fail'}">
       <span class="check-mark" aria-hidden="true">${i.ok ? '✓' : '✗'}</span>
-      <span><span class="check-kind">${esc(i.kind)}</span> <code>${esc(i.target)}</code>${i.ok ? '' : ` — ${esc(i.error || 'failed')}`}</span>
+      <span><span class="check-kind">${esc(i.kind)}</span> <code>${esc(i.target)}</code>${i.ok ? '' : ` — ${esc(i.error || 'failed')}`}${i.dnssec ? ` <span class="check-dnssec${i.dnssec === 'proven' ? ' ok' : ''}">DNSSEC: ${esc(i.dnssec)}</span>` : ''}</span>
     </li>`).join('')}</ul>`;
 }
 
@@ -878,7 +1034,7 @@ async function queryResolver(resolver, names, expected, signal) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const found = (data.Answer || []).filter(a => a.type === 16).map(a => txtValue(a.data).trim().toLowerCase());
-    if (found.includes(expected)) return { ok: true, name };
+    if (found.includes(expected)) return { ok: true, name, ad: data.AD === true };
   }
   return { ok: false };
 }
@@ -932,6 +1088,9 @@ async function checkDnsRecord() {
         : `The record for ${esc(domain)} isn't visible to both resolvers yet.`}</div>
       <ul class="check-list">${rows}</ul>
       ${allOk ? '' : '<div class="text-xs mt-05">OpenAuthority needs two independent resolvers to agree. If you just published the record, wait a few minutes for caches to expire.</div>'}
+      ${allOk ? (results.every(r => r.ad)
+        ? '<div class="text-sm mt-05">✓ Both resolvers validated the answer with DNSSEC, so checks for this domain will be provable and can earn the CA a DNSSEC badge.</div>'
+        : '<div class="text-sm mt-05">This zone isn’t DNSSEC-signed, so checks will rely on resolver agreement. Signing the zone makes them provable and earns a DNSSEC badge.</div>') : ''}
     </div></div>`;
 }
 
@@ -973,7 +1132,7 @@ function certItemHtml(c) {
         <div class="cert-name">${esc(extractCN(c.subject))}</div>
         <div class="cert-subject">${esc(c.subject)}</div>
       </div>
-      <span class="status-badge status-${cssToken(c.status)}">${esc(statusDisplay)}</span>
+      <span class="cert-badges"><span data-dnssec-slot="${num(c.id)}"></span><span class="status-badge status-${cssToken(c.status)}">${esc(statusDisplay)}</span></span>
     </div>
     <div class="cert-meta">
       <div class="cert-meta-item"><svg class="icon-sm" aria-hidden="true"><use href="#i-cal"/></svg>Valid ${fmtDate(c.not_before)} – ${fmtDate(c.not_after)}</div>
@@ -1022,6 +1181,11 @@ async function loadCertificates() {
     $('#certPagination').innerHTML = '';
   } else {
     list.innerHTML = certs.map(certItemHtml).join('');
+    // DNSSEC badges arrive separately, from each CA's latest DNS check evidence
+    certs.forEach(c => caDnssec(c.id).then(s => {
+      const slot = list.querySelector(`[data-dnssec-slot="${num(c.id)}"]`);
+      if (slot) slot.innerHTML = dnssecBadgeHtml(s);
+    }).catch(() => {}));
     renderPagination('certPagination', certPage, certTotalPages, p => {
       certPage = p;
       loadCertificates();
@@ -1450,6 +1614,8 @@ async function loadCertificateDetails(id) {
       <div class="constraint-tags">${constraintTagsHtml(c)}</div>
       ${(c.name_constraints_ip || []).length ? '' : `<p class="constraint-note">No IP ranges are listed, so this CA is not limited by IP address. <a href="#faq" data-switch-tab="faq">Why IP addresses are treated differently</a></p>`}
     </div>
+    <div class="modal-section-title">DNSSEC <span id="dnssecTitleBadge"></span></div>
+    <div id="dnssecInfo" class="mb-15">${spinnerHtml('Reading DNS check evidence...')}</div>
     <div class="modal-section-title">Identity</div>
     <div class="id-list mb-15">
       ${identityRowHtml('Subject', c.subject)}
@@ -1481,6 +1647,14 @@ async function loadCertificateDetails(id) {
   auditPagination.logs = log;
   auditPagination.currentPage = 1;
   renderAuditPage();
+
+  caDnssec(c.id, log).then(s => {
+    if (currentCert !== c) return; // the dialog moved on
+    $('#dnssecInfo').innerHTML = dnssecSectionHtml(s);
+    $('#dnssecTitleBadge').innerHTML = dnssecBadgeHtml(s);
+  }).catch(() => {
+    if (currentCert === c) $('#dnssecInfo').innerHTML = '<p class="text-sm c-secondary">Could not read the DNS check evidence.</p>';
+  });
 }
 
 // ============================================
