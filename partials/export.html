@@ -1,5 +1,6 @@
 <div class="card">
-  <div class="card-header"><h2 class="card-title">Export Trust Store</h2><p class="card-description">Download all verified CA certificates. Only fully active certificates are included.</p></div>
+  <div class="card-header"><h2 class="card-title">Export trust store</h2><p class="card-description">Each export is a signed release derived from the transparency log. It contains only active CAs whose last successful check is less than 48 hours old.</p></div>
+  <div id="releaseInfo" class="release-card" aria-live="polite"><div class="loading"><div class="spinner"></div>Loading current release...</div></div>
   <div class="section-header"><h2>Download Formats</h2><p id="recommendedText">Choose the format that works best for your platform</p></div>
   <div class="download-grid" id="downloadGrid">
     <a href="/api/export?format=mobileconfig" class="download-card" id="dl-mobileconfig">
@@ -8,7 +9,7 @@
     </a>
     <a href="/api/export?format=zip" class="download-card" id="dl-zip">
       <div class="download-card-icon"><svg><use href="#i-download"/></svg></div>
-      <h4>ZIP Archive</h4><p>Individual .crt files</p>
+      <h4>ZIP Archive</h4><p>Each .crt, the signed manifest and evidence</p>
     </a>
     <a href="/api/export?format=pem" class="download-card" id="dl-pem">
       <div class="download-card-icon"><svg><use href="#i-doc"/></svg></div>
@@ -16,9 +17,19 @@
     </a>
     <a href="/api/export?format=json" class="download-card" id="dl-json">
       <div class="download-card-icon"><svg><use href="#i-code"/></svg></div>
-      <h4>JSON</h4><p>For developers & automation</p>
+      <h4>Signed release</h4><p>JSON manifest with per-CA evidence and proofs</p>
     </a>
   </div>
+  <div class="section-header"><h2>Verify this release</h2><p>Check a release before you install it. <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/TRUST_STORE_RELEASES.md" target="_blank" rel="noopener">The release format</a> has the exact steps.</p></div>
+  <ol class="verify-steps">
+    <li>Check the manifest signature with the log key, pinned in <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/known-epochs.json" target="_blank" rel="noopener"><code>monitor/known-epochs.json</code></a>.</li>
+    <li>Check that its checkpoint is signed, chained and anchored in Rekor.</li>
+    <li>Check each CA's log entries against the checkpoint root with their inclusion proofs.</li>
+  </ol>
+  <pre class="code-block">curl -o openauthority.pem "https://openauthority.dev/api/export?format=pem"
+curl "https://openauthority.dev/api/export?format=json"   # signed release with evidence</pre>
+  <p class="text-sm c-secondary mt-05">Every download carries <code>X-Release-Id</code>, <code>X-Checkpoint-Id</code> and <code>X-Tree-Root</code> headers. <code>POST /api/transparency/verify-snapshot</code> runs these checks for you, but doing them yourself, or running the <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/README.md" target="_blank" rel="noopener">monitor</a>, is what makes them independent.</p>
+
   <div class="section-header"><h2>Installation Instructions</h2><p>Select your platform</p></div>
   <div class="platform-tabs">
     <button class="platform-tab active" data-platform="ios"><svg class="icon-sm"><use href="#i-apple"/></svg>iOS / macOS</button>

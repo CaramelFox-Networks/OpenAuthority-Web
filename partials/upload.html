@@ -1,24 +1,42 @@
 <div class="card">
-  <div class="card-header"><h2 class="card-title">Upload Root CA Certificate</h2><p class="card-description">Add a new certificate authority to the trust store</p></div>
+  <div class="card-header"><h2 class="card-title">Enroll a root CA</h2><p class="card-description">Add a name-constrained certificate authority to the trust store.</p></div>
+
   <div class="callout">
-    <div class="callout-title"><svg class="icon-sm"><use href="#i-info"/></svg>Requirements</div>
+    <div class="callout-title"><svg class="icon-sm" aria-hidden="true"><use href="#i-info"/></svg>Requirements</div>
     <ul>
-      <li>Certificate must be a <strong>Root CA</strong> (Basic Constraints: CA=true)</li>
-      <li>Certificates must include <strong>Name Constraints</strong> extensions to define eligible issuance scope</li>
-      <li>For each DNS name, publish: <code>_openauthority.yourdomain.com TXT "openauthority-ca-sha512=&lt;fingerprint&gt;"</code></li>
-      <li>New certificates enter a <strong>7-day probationary period</strong></li>
+      <li>A <strong>root CA</strong> certificate (Basic Constraints: CA=true) that is <strong>currently valid</strong>, in PEM or DER format, up to 64 KB.</li>
+      <li>A <strong>Name Constraints</strong> extension marked <strong>critical</strong>, permitting at least one DNS name (or excluding all DNS names and permitting IP ranges). Any email constraints must stay within the permitted domains.</li>
+      <li>For each permitted domain, a DNS TXT record <code>openauthority-ca-sha512=&lt;fingerprint&gt;</code> at <code>_openauthority.&lt;domain&gt;</code> or at <code>&lt;domain&gt;</code>. Two independent public resolvers must both see it.</li>
+      <li>For each permitted IP range, the same fingerprint in the remarks of an RDAP registration covering the range.</li>
+      <li>Uploads are limited to 5 per hour.</li>
     </ul>
-    <pre>; Example DNS TXT record
-_openauthority.example.com. IN TXT "openauthority-ca-sha512=abc123..."</pre>
   </div>
-  <div id="message"></div>
-  <form id="uploadForm">
-    <div class="upload-zone" id="dropZone">
-      <input type="file" id="certFile" accept=".pem,.crt,.cer,.der">
-      <svg class="upload-icon"><use href="#i-upload"/></svg>
-      <p class="upload-title">Drop your CA certificate here</p>
-      <p class="upload-hint">or click to browse • PEM or DER format</p>
-    </div>
-    <br><button type="submit" class="btn btn-primary" id="submitBtn" disabled>Verify & Enroll CA</button>
-  </form>
+
+  <ol class="enroll-steps">
+    <li class="enroll-step">
+      <div class="enroll-step-head"><span class="enroll-step-num">1</span><h3>Choose your certificate</h3></div>
+      <form id="uploadForm">
+        <label class="upload-zone" id="dropZone" for="certFile">
+          <input type="file" id="certFile" class="sr-only" accept=".pem,.crt,.cer,.der">
+          <svg class="upload-icon" aria-hidden="true"><use href="#i-upload"/></svg>
+          <span class="upload-title">Drop your CA certificate here</span>
+          <span class="upload-hint">or click to browse • PEM or DER format</span>
+        </label>
+      </form>
+    </li>
+
+    <li class="enroll-step">
+      <div class="enroll-step-head"><span class="enroll-step-num">2</span><h3>Publish the DNS record</h3></div>
+      <div id="dnsHelper">
+        <p class="text-sm c-secondary">Choose a certificate above and its fingerprint is calculated here, in your browser. Nothing is uploaded until step 3.</p>
+      </div>
+    </li>
+
+    <li class="enroll-step">
+      <div class="enroll-step-head"><span class="enroll-step-num">3</span><h3>Verify and enroll</h3></div>
+      <p class="text-sm c-secondary mb-1">OpenAuthority checks every permitted domain and IP range, then adds the CA as <strong>probationary</strong>. It becomes active after 7 days and 28 successful checks.</p>
+      <div id="message" aria-live="polite"></div>
+      <button type="submit" form="uploadForm" class="btn btn-primary" id="submitBtn" disabled>Verify &amp; Enroll CA</button>
+    </li>
+  </ol>
 </div>

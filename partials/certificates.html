@@ -1,9 +1,11 @@
 <div class="card">
-  <div class="card-header"><h2 class="card-title">Verified Certificate Authorities</h2><p class="card-description">Probationary CAs are verified every 6 hours. Active CAs are verified every 24 hours.</p></div>
+  <div class="card-header"><h2 class="card-title">Verified certificate authorities</h2><p class="card-description">Probationary CAs are checked every 6 hours, active CAs every 24 hours. Revoked and expired CAs are not listed.</p></div>
   <div class="search-box">
+    <label for="certSearch" class="sr-only">Search certificate authorities</label>
     <input type="search" class="search-input" id="certSearch" placeholder="Search by subject, domain, or fingerprint...">
     <button class="btn btn-secondary" id="certSearchBtn">Search</button>
   </div>
+  <p class="list-summary" id="certSummary" aria-live="polite"></p>
   <div id="certList" class="cert-list"><div class="loading"><div class="spinner"></div>Loading certificates...</div></div>
   <div id="certPagination" class="pagination"></div>
 </div>

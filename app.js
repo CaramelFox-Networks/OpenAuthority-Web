@@ -14,6 +14,12 @@
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 
+// Policy constants, mirroring src/config/constants.ts in the API
+const PROBATION_DAYS = 7;
+const PROBATION_CHECKS = 28;
+const MAX_CONSECUTIVE_FAILURES = 3;
+const MAX_CERT_BYTES = 64 * 1024;
+
 // ============================================
 // SAFE RENDERING HELPERS
 // ============================================
@@ -40,15 +46,99 @@ function safeUrl(u) {
 const fmtDate = d => esc(new Date(d).toLocaleDateString());
 const fmtDateTime = d => esc(new Date(d).toLocaleString());
 const num = v => Number(v) || 0;
+const fmtNum = v => esc(num(v).toLocaleString());
+const shortHash = (h, n = 12) => esc(String(h ?? '').substring(0, n)) + (String(h ?? '').length > n ? '…' : '');
+
+function relTime(d) {
+  const t = new Date(d).getTime();
+  if (!Number.isFinite(t)) return '';
+  const s = Math.round((Date.now() - t) / 1000);
+  const future = s < 0;
+  const a = Math.abs(s);
+  let text;
+  if (a < 60) return future ? 'in under a minute' : 'just now';
+  if (a < 3600) text = `${Math.round(a / 60)} min`;
+  else if (a < 86400) text = `${Math.round(a / 3600)} h`;
+  else { const days = Math.round(a / 86400); text = `${days} day${days === 1 ? '' : 's'}`; }
+  return future ? `in ${text}` : `${text} ago`;
+}
+
+const timeHtml = d => `<time datetime="${esc(d)}" title="${fmtDateTime(d)}">${esc(relTime(d))}</time>`;
 
 const spinnerHtml = text => `<div class="loading"><div class="spinner"></div>${esc(text)}</div>`;
+const errorHtml = text => `<div class="message message-error"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><span>${esc(text)}</span></div>`;
 const passFailHtml = ok => ok
-  ? '<span style="color:var(--success)">✓ Passed</span>'
-  : '<span style="color:var(--danger)">✗ Failed</span>';
+  ? '<span class="result result-pass">✓ Passed</span>'
+  : '<span class="result result-fail">✗ Failed</span>';
+
+const copyBtnHtml = (value, label) =>
+  `<button type="button" class="copy-btn" data-copy="${esc(value)}" aria-label="Copy ${esc(label)}">Copy</button>`;
 
 function constraintTagsHtml(c) {
   return (c.name_constraints_dns || []).map(d => `<span class="constraint-tag">DNS: ${esc(d)}</span>`).join('') +
     (c.name_constraints_ip || []).map(ip => `<span class="constraint-tag">IP: ${esc(ip)}</span>`).join('');
+}
+
+// ============================================
+// LOG ENTRIES
+// ============================================
+
+const EVENT_TYPES = {
+  dns: { label: 'DNS check', check: true },
+  whois: { label: 'RDAP check', check: true },
+  certificate_added: { label: 'Enrolled', tone: 'good' },
+  certificate_promoted: { label: 'Promoted to active', tone: 'good' },
+  certificate_reinstated: { label: 'Reinstated', tone: 'good' },
+  certificate_revoked: { label: 'Revoked', tone: 'bad' },
+  certificate_expired: { label: 'Expired', tone: 'bad' },
+  constraints_reevaluated: { label: 'Constraints re-evaluated', tone: 'neutral' },
+  external_anchor: { label: 'External anchor', tone: 'neutral' }
+};
+
+const eventInfo = type => EVENT_TYPES[type] || { label: String(type ?? 'Event').replace(/_/g, ' '), tone: 'neutral' };
+
+// Check entries reference their raw DNS/RDAP evidence as "[evidence sha256:<hash>]"
+const EVIDENCE_REF = /\s*\[evidence sha256:([0-9a-f]{64})\]/;
+const evidenceHash = details => EVIDENCE_REF.exec(String(details ?? ''))?.[1] || null;
+const stripEvidence = details => String(details ?? '').replace(EVIDENCE_REF, '').trim();
+
+// Event column: checks are plain text, lifecycle events get a coloured badge
+function eventLabelHtml(l) {
+  const info = eventInfo(l.check_type);
+  if (info.check) return esc(info.label);
+  return `<span class="event-badge tone-${cssToken(info.tone)}">${esc(info.label)}</span>`;
+}
+
+// Result column: only checks pass or fail
+function eventResultHtml(l) {
+  return eventInfo(l.check_type).check ? passFailHtml(l.success) : '<span class="c-tertiary">—</span>';
+}
+
+function entryNoteHtml(l) {
+  // Successful checks only say "Verified"; failures and lifecycle events explain themselves
+  const info = eventInfo(l.check_type);
+  if (info.check && l.success) return '';
+  const note = stripEvidence(l.details);
+  return note ? `<div class="cell-note">${esc(note)}</div>` : '';
+}
+
+// Lifecycle events target the CA's subject DN, which the CA column / dialog title already show
+function entryTargetHtml(l) {
+  const info = eventInfo(l.check_type);
+  const target = String(l.target ?? '');
+  const showTarget = info.check || !/\bCN=|\bO=/.test(target);
+  return (showTarget ? `<span class="mono-sm">${esc(target)}</span>` : '') + entryNoteHtml(l);
+}
+
+function entryLinksHtml(l) {
+  const links = [];
+  const ev = evidenceHash(l.details);
+  if (ev) links.push(`<a href="/api/evidence/${ev}" target="_blank" rel="noopener" title="Raw DNS/RDAP response, SHA-256 ${ev}">Evidence</a>`);
+  if (l.id !== undefined && l.id !== null) {
+    const pos = l.tree_position !== undefined && l.tree_position !== null ? `#${num(l.tree_position)}` : 'Proof';
+    links.push(`<a href="/api/transparency/proof/${num(l.id)}" target="_blank" rel="noopener" title="Inclusion proof for this log entry">${pos}</a>`);
+  }
+  return links.length ? `<span class="entry-links">${links.join('')}</span>` : '—';
 }
 
 // ============================================
@@ -66,20 +156,29 @@ function abortRequest(key) {
 
 const isAbort = e => e?.name === 'AbortError';
 
-async function fetchJSON(key, url, { allowErrorStatus = false } = {}) {
+function startRequest(key) {
   controllers[key]?.abort();
   const ctrl = new AbortController();
   controllers[key] = ctrl;
+  return ctrl;
+}
 
+function finishRequest(key, ctrl) {
+  if (ctrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  if (controllers[key] === ctrl) delete controllers[key];
+}
+
+async function fetchJSON(key, url, { allowErrorStatus = false } = {}) {
+  const ctrl = startRequest(key);
   const res = await fetch(url, { signal: ctrl.signal });
   let data = null;
   try { data = await res.json(); } catch (e) { if (isAbort(e)) throw e; }
-
-  if (ctrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-  if (controllers[key] === ctrl) delete controllers[key];
+  finishRequest(key, ctrl);
 
   if (!res.ok && !(allowErrorStatus && data)) {
-    throw new Error(data?.error || `Request failed (${res.status})`);
+    const err = new Error(data?.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
   }
   if (!data) throw new Error('Invalid response from server');
   return data;
@@ -99,12 +198,15 @@ function setBusy(el, busy, loadingText = 'Loading...') {
   }
 }
 
+const whenIdle = cb => (window.requestIdleCallback || (f => setTimeout(f, 1200)))(cb);
+
 // ============================================
 // STATE
 // ============================================
 
 let certPage = 1, certTotalPages = 1, certSearch = '';
 let auditPage = 1, auditTotalPages = 1;
+let checkpointPage = 1;
 const loadedPartials = new Set(['home']);
 
 // Tab titles for SEO/UX
@@ -112,7 +214,7 @@ const tabTitles = {
   home: 'OpenAuthority',
   upload: 'Enroll CA | OpenAuthority',
   certificates: 'Trust Store | OpenAuthority',
-  audit: 'Audit Log | OpenAuthority',
+  audit: 'Transparency | OpenAuthority',
   export: 'Export | OpenAuthority',
   faq: 'FAQ | OpenAuthority',
   about: 'About | OpenAuthority'
@@ -240,17 +342,17 @@ function initPartial(name) {
       initUpload();
       break;
     case 'certificates':
+      if ($('#certSearch')) $('#certSearch').value = certSearch;
       loadCertificates();
       break;
     case 'audit':
+      loadTreeHead();
+      loadCheckpoints();
       loadAuditLog();
       break;
     case 'export':
       highlightRecommendedDownload();
-      initPlatformTabs();
-      break;
-    case 'faq':
-      initFaq();
+      loadReleaseInfo();
       break;
   }
 }
@@ -258,29 +360,42 @@ function initPartial(name) {
 // ============================================
 // ROUTING (Hash-based)
 // ============================================
+// #<tab> shows a tab; #ca/<id> shows the Trust Store with that CA's details open.
 
-function getTabFromHash() {
-  const hash = window.location.hash.slice(1) || 'home';
-  return validTabs.includes(hash) ? hash : 'home';
+function parseHash() {
+  const hash = window.location.hash.slice(1);
+  const ca = /^ca\/(\d+)$/.exec(hash);
+  if (ca) return { tab: 'certificates', caId: ca[1] };
+  return { tab: validTabs.includes(hash) ? hash : 'home', caId: null };
+}
+
+const getTabFromHash = () => parseHash().tab;
+
+async function routeFromHash({ restoreScrollY = null } = {}) {
+  const { tab, caId } = parseHash();
+  if (caId) {
+    if (!$('#certificates')?.classList.contains('active')) {
+      await switchTab('certificates', { keepHash: true, restoreScrollY });
+    }
+    showCertModal(caId);
+  } else {
+    await switchTab(tab, { restoreScrollY });
+  }
 }
 
 function initRouter() {
-  // Handle initial page load
-  const initialTab = getTabFromHash();
-  switchTab(initialTab);
-
   // Handle browser back/forward buttons: return to where the user was on
   // that tab. The browser's own restoration runs before the tab is visible
   // (when the page is still too short), so it is done by hand instead.
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   window.addEventListener('hashchange', () => {
-    const tab = getTabFromHash();
-    switchTab(tab, { restoreScrollY: history.state?.scrollY ?? 0 });
+    routeFromHash({ restoreScrollY: history.state?.scrollY ?? 0 });
   });
+  routeFromHash();
 }
 
 // Tab switching with routing
-async function switchTab(tabName, { restoreScrollY = null } = {}) {
+async function switchTab(tabName, { restoreScrollY = null, keepHash = false } = {}) {
   // Validate tab name
   if (!validTabs.includes(tabName)) {
     tabName = 'home';
@@ -290,7 +405,7 @@ async function switchTab(tabName, { restoreScrollY = null } = {}) {
   const targetHash = tabName === 'home' ? '' : tabName;
   const currentHash = window.location.hash.slice(1);
 
-  if (currentHash !== targetHash) {
+  if (!keepHash && currentHash !== targetHash) {
     // Use replaceState to avoid polluting history on programmatic switches
     const newUrl = tabName === 'home'
       ? window.location.pathname + window.location.search
@@ -302,7 +417,7 @@ async function switchTab(tabName, { restoreScrollY = null } = {}) {
   document.title = tabTitles[tabName] || 'OpenAuthority';
 
   // Leaving the current view (including via Back) closes any open dialog/menu
-  if ($('#certModal')?.style.display !== 'none') closeCertModal();
+  hideCertModal();
   setNavOpen(false);
 
   if (restoreScrollY === null) window.scrollTo(0, 0);
@@ -332,10 +447,14 @@ function setNavOpen(open) {
   $('.nav-toggle')?.setAttribute('aria-expanded', String(open));
 }
 
+// Remember where the user was, so Back can return them there
+function saveScrollPosition() {
+  history.replaceState({ ...history.state, tab: getTabFromHash(), scrollY: window.scrollY }, '');
+}
+
 function navigateTo(tabName) {
   setNavOpen(false);
-  // Remember where the user was, so Back can return them there
-  history.replaceState({ ...history.state, tab: getTabFromHash(), scrollY: window.scrollY }, '');
+  saveScrollPosition();
   // Use pushState for user-initiated navigation (enables back button)
   const newUrl = tabName === 'home' ? window.location.pathname : '#' + tabName;
   history.pushState({ tab: tabName }, '', newUrl);
@@ -346,6 +465,8 @@ function navigateTo(tabName) {
 // EVENT DELEGATION
 // ============================================
 
+const isPlainClick = e => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
 document.addEventListener('click', e => {
   // Mobile menu button
   if (e.target.closest('.nav-toggle')) {
@@ -355,6 +476,13 @@ document.addEventListener('click', e => {
 
   // Close the mobile menu when tapping outside the header
   if (!e.target.closest('.site-header')) setNavOpen(false);
+
+  // Copy buttons
+  const copyBtn = e.target.closest('[data-copy]');
+  if (copyBtn) {
+    copyToClipboard(copyBtn.dataset.copy, copyBtn);
+    return;
+  }
 
   // Tab buttons
   const tab = e.target.closest('.tab');
@@ -369,6 +497,19 @@ document.addEventListener('click', e => {
   if (switchEl) {
     e.preventDefault();
     navigateTo(switchEl.dataset.switchTab);
+    return;
+  }
+
+  // Show a certificate in the Trust Store (e.g. after a duplicate upload)
+  const findEl = e.target.closest('[data-find-cert]');
+  if (findEl) {
+    certSearch = findEl.dataset.findCert;
+    certPage = 1;
+    if (loadedPartials.has('certificates')) {
+      $('#certSearch').value = certSearch;
+      loadCertificates();
+    }
+    navigateTo('certificates');
     return;
   }
 
@@ -387,15 +528,28 @@ document.addEventListener('click', e => {
   if (faqQ) {
     const item = faqQ.parentElement;
     const wasOpen = item.classList.contains('open');
-    $$('.faq-item').forEach(i => i.classList.remove('open'));
-    if (!wasOpen) item.classList.add('open');
+    $$('.faq-item').forEach(i => {
+      i.classList.remove('open');
+      i.querySelector('.faq-question')?.setAttribute('aria-expanded', 'false');
+    });
+    if (!wasOpen) {
+      item.classList.add('open');
+      faqQ.setAttribute('aria-expanded', 'true');
+    }
     return;
   }
 
-  // Cert item click
-  const certItem = e.target.closest('.cert-item[data-id]');
-  if (certItem) {
+  // Certificate cards and CA links point at #ca/<id>; open the dialog in place
+  const certItem = e.target.closest('a[data-id][href^="#ca/"]');
+  if (certItem && isPlainClick(e)) {
+    e.preventDefault();
     openCertModal(certItem.dataset.id);
+    return;
+  }
+
+  // Download the open certificate
+  if (e.target.closest('#downloadPemBtn')) {
+    downloadCurrentPem();
     return;
   }
 
@@ -416,6 +570,12 @@ document.addEventListener('click', e => {
     searchCertificates();
     return;
   }
+
+  // DNS helper check
+  if (e.target.closest('#dnsCheckBtn')) {
+    checkDnsRecord();
+    return;
+  }
 });
 
 // Start fetching a tab's content as soon as the user points at or focuses
@@ -429,23 +589,87 @@ document.addEventListener('focusin', prefetchFromEvent);
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    closeCertModal();
+    if (isModalOpen()) closeCertModal();
     setNavOpen(false);
   }
+  if (e.key === 'Tab' && isModalOpen()) trapModalFocus(e);
   if (e.key === 'Enter' && e.target.matches('#certSearch')) searchCertificates();
+  if (e.key === 'Enter' && e.target.matches('#dnsDomain')) {
+    e.preventDefault();
+    checkDnsRecord();
+  }
 });
 
 // Search as the user types (debounced)
 let searchTimer;
 document.addEventListener('input', e => {
-  if (!e.target.matches('#certSearch')) return;
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(searchCertificates, 300);
+  if (e.target.matches('#certSearch')) {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(searchCertificates, 300);
+  }
+  if (e.target.matches('#dnsDomain')) renderDnsRecord();
 });
+
+async function copyToClipboard(text, btn) {
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    // Fallback for browsers without async clipboard access
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+  }
+  if (btn) {
+    const original = btn.dataset.label || btn.textContent;
+    btn.dataset.label = original;
+    btn.textContent = ok ? 'Copied' : 'Copy failed';
+    btn.classList.toggle('copied', ok);
+    clearTimeout(btn._copyTimer);
+    btn._copyTimer = setTimeout(() => {
+      btn.textContent = original;
+      btn.classList.remove('copied');
+    }, 1600);
+  }
+}
+
+// ============================================
+// HOME: LIVE STATUS
+// ============================================
+
+async function loadLiveStats() {
+  const box = $('#liveStats');
+  if (!box) return;
+  const [head, certs] = await Promise.allSettled([
+    fetchJSON('statsHead', '/api/transparency/tree-head'),
+    fetchJSON('statsCerts', '/api/certificates?limit=1')
+  ]);
+  let shown = false;
+  if (head.status === 'fulfilled') {
+    const h = head.value;
+    box.querySelector('[data-stat="entries"]').textContent = num(h.currentTreeSize ?? h.treeSize).toLocaleString();
+    box.querySelector('[data-stat="checkpoint"]').innerHTML = `#${num(h.checkpointId)} · ${timeHtml(h.timestamp)}`;
+    shown = true;
+  }
+  if (certs.status === 'fulfilled') {
+    box.querySelector('[data-stat="cas"]').textContent = num(certs.value.pagination?.total).toLocaleString();
+    shown = true;
+  }
+  box.hidden = !shown;
+}
 
 // ============================================
 // UPLOAD FUNCTIONALITY
 // ============================================
+
+let currentFingerprint = null;
 
 function initUpload() {
   const dropZone = $('#dropZone');
@@ -456,8 +680,8 @@ function initUpload() {
 
   if (!dropZone) return;
 
-  dropZone.addEventListener('click', () => fileInput.click());
-
+  // The drop zone is a <label> for the file input, so clicking it (or focusing
+  // the input and pressing Space/Enter) opens the file picker natively.
   dropZone.addEventListener('dragover', e => {
     e.preventDefault();
     dropZone.classList.add('dragover');
@@ -478,16 +702,24 @@ function initUpload() {
 
   fileInput.addEventListener('change', updateFileDisplay);
 
+  function resetDropZone() {
+    dropZone.querySelector('.upload-title').textContent = 'Drop your CA certificate here';
+    dropZone.querySelector('.upload-hint').textContent = 'or click to browse • PEM or DER format';
+  }
+
   function updateFileDisplay() {
-    if (fileInput.files.length) {
-      dropZone.querySelector('.upload-title').textContent = fileInput.files[0].name;
-      dropZone.querySelector('.upload-hint').textContent = 'Ready to upload';
-      submitBtn.disabled = false;
-    }
+    const file = fileInput.files[0];
+    if (!file) return;
+    dropZone.querySelector('.upload-title').textContent = file.name;
+    dropZone.querySelector('.upload-hint').textContent = 'Ready to verify';
+    submitBtn.disabled = false;
+    msg.innerHTML = '';
+    showFingerprint(file);
   }
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
+    if (!fileInput.files[0]) return;
     submitBtn.disabled = true;
     submitBtn.innerHTML = '<div class="spinner" style="margin-right:.5rem"></div>Verifying...';
     msg.innerHTML = '';
@@ -500,30 +732,207 @@ function initUpload() {
       let data = {};
       try { data = await res.json(); } catch { /* non-JSON response */ }
 
-      msg.innerHTML = res.ok
-        ? `<div class="message message-success"><svg class="icon"><use href="#i-check"/></svg><span>${esc(data.message || 'Certificate uploaded.')}</span></div>`
-        : `<div class="message message-error"><svg class="icon"><use href="#i-x"/></svg><span>${esc(data.error || `Upload failed (${res.status})`)}</span></div>`;
+      msg.innerHTML = uploadResultHtml(res, data);
 
       if (res.ok) {
         fileInput.value = '';
-        dropZone.querySelector('.upload-title').textContent = 'Drop your CA certificate here';
-        dropZone.querySelector('.upload-hint').textContent = 'or click to browse';
+        resetDropZone();
       }
     } catch (err) {
-      msg.innerHTML = `<div class="message message-error"><span>Upload failed: ${esc(err.message)}</span></div>`;
+      msg.innerHTML = errorHtml(`Upload failed: ${err.message}`);
     }
 
-    submitBtn.disabled = false;
+    submitBtn.disabled = !fileInput.files[0];
     submitBtn.textContent = 'Verify & Enroll CA';
   });
 }
 
-function initPlatformTabs() {
-  /* Already handled by event delegation */
+function verificationListHtml(verifications) {
+  // The API returns either a list of DNS results or { dns, ip }
+  const dns = Array.isArray(verifications) ? verifications : (verifications?.dns || []);
+  const ip = Array.isArray(verifications) ? [] : (verifications?.ip || []);
+  const items = [
+    ...dns.map(v => ({ kind: 'DNS', target: v.domain, ok: v.success, error: v.error })),
+    ...ip.map(v => ({ kind: 'RDAP', target: v.ip, ok: v.success, error: v.error }))
+  ];
+  if (!items.length) return '';
+  return `<ul class="check-list">${items.map(i => `
+    <li class="${i.ok ? 'ok' : 'fail'}">
+      <span class="check-mark" aria-hidden="true">${i.ok ? '✓' : '✗'}</span>
+      <span><span class="check-kind">${esc(i.kind)}</span> <code>${esc(i.target)}</code>${i.ok ? '' : ` — ${esc(i.error || 'failed')}`}</span>
+    </li>`).join('')}</ul>`;
 }
 
-function initFaq() {
-  /* Already handled by event delegation */
+function uploadResultHtml(res, data) {
+  if (res.ok) {
+    return `<div class="message message-success"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div>
+      <div class="fw-600">${esc(data.message || 'Certificate enrolled.')}</div>
+      ${data.subject ? `<div class="text-sm mt-05">${esc(extractCN(data.subject))}</div>` : ''}
+      ${verificationListHtml(data.verifications)}
+      <div class="message-actions"><button type="button" class="btn btn-secondary" data-find-cert="${esc(data.fingerprint || '')}">View in Trust Store</button></div>
+    </div></div>`;
+  }
+
+  if (res.status === 429) {
+    const wait = Math.ceil(num(res.headers.get('Retry-After')) / 60);
+    return errorHtml(`Upload limit reached (5 per hour). Try again${wait ? ` in about ${wait} minutes` : ' later'}.`);
+  }
+
+  if (res.status === 409) {
+    return `<div class="message message-error"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><div>
+      <div>${esc(data.error || 'This certificate is already in the trust store.')}</div>
+      ${currentFingerprint ? `<div class="message-actions"><button type="button" class="btn btn-secondary" data-find-cert="${esc(currentFingerprint)}">Find it in the Trust Store</button></div>` : ''}
+    </div></div>`;
+  }
+
+  const list = verificationListHtml(data.verifications);
+  return `<div class="message message-error"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><div>
+    <div>${esc(data.error || `Upload failed (${res.status})`)}</div>
+    ${list ? `${list}<div class="text-xs mt-05">Checks stop at the first failure, so later domains may not have been tried.</div>` : ''}
+  </div></div>`;
+}
+
+// ---- Step 2: fingerprint and DNS record, computed in the browser ----
+
+function base64ToBytes(b64) {
+  const bin = atob(b64.replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+// SHA-512 of the DER certificate, lowercase hex: the value the TXT record must carry
+async function certificateFingerprint(file) {
+  if (file.size > MAX_CERT_BYTES) throw new Error('This file is larger than the 64 KB limit.');
+  let der = new Uint8Array(await file.arrayBuffer());
+  if (der[0] === 45 && der[1] === 45) { // "--": PEM
+    const text = new TextDecoder().decode(der);
+    const m = /-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/.exec(text);
+    if (!m) throw new Error('No PEM certificate block found in this file.');
+    der = base64ToBytes(m[1]);
+  } else if (der[0] !== 0x30) {
+    throw new Error('This does not look like a PEM or DER certificate.');
+  }
+  const digest = await crypto.subtle.digest('SHA-512', der);
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function showFingerprint(file) {
+  const box = $('#dnsHelper');
+  if (!box) return;
+  currentFingerprint = null;
+  box.innerHTML = spinnerHtml('Calculating fingerprint...');
+  try {
+    currentFingerprint = await certificateFingerprint(file);
+  } catch (e) {
+    box.innerHTML = errorHtml(e.message || 'Could not read a certificate from this file.');
+    return;
+  }
+  const previous = $('#dnsDomain')?.value || '';
+  box.innerHTML = `
+    <div class="fp-box">
+      <div class="fp-head"><span class="detail-label">SHA-512 fingerprint</span>${copyBtnHtml(currentFingerprint, 'fingerprint')}</div>
+      <code class="fp-value">${esc(currentFingerprint)}</code>
+    </div>
+    <label for="dnsDomain" class="field-label">Publish a TXT record for each permitted domain</label>
+    <div class="search-box">
+      <input type="text" class="search-input plain" id="dnsDomain" placeholder="yourdomain.com" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" value="${esc(previous)}">
+      <button type="button" class="btn btn-secondary" id="dnsCheckBtn">Check DNS</button>
+    </div>
+    <div class="record-box">
+      <div class="fp-head"><span class="detail-label">TXT record</span><span id="dnsRecordCopy"></span></div>
+      <pre class="code-block" id="dnsRecord"></pre>
+    </div>
+    <p class="text-xs c-tertiary mt-05">Check DNS asks Cloudflare's and Google's public resolvers, directly from your browser, so they see the domain name you type. The record may take a few minutes to appear after you publish it.</p>
+    <div id="dnsCheckResult" aria-live="polite"></div>`;
+  renderDnsRecord();
+}
+
+function normalizeDomainInput(value) {
+  return String(value || '').trim().toLowerCase()
+    .replace(/^https?:\/\//, '').replace(/\/.*$/, '')
+    .replace(/\.$/, '').replace(/^\*\./, '').replace(/^\./, '').replace(/^_openauthority\./, '');
+}
+
+function renderDnsRecord() {
+  const pre = $('#dnsRecord');
+  if (!pre || !currentFingerprint) return;
+  const domain = normalizeDomainInput($('#dnsDomain')?.value) || 'yourdomain.com';
+  const value = `openauthority-ca-sha512=${currentFingerprint}`;
+  pre.textContent = `_openauthority.${domain}.  IN  TXT  "${value}"`;
+  $('#dnsRecordCopy').innerHTML = copyBtnHtml(value, 'TXT record value');
+}
+
+const DOH_RESOLVERS = [
+  { name: 'Cloudflare', url: n => `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(n)}&type=TXT&ct=application/dns-json` },
+  { name: 'Google', url: n => `https://dns.google/resolve?name=${encodeURIComponent(n)}&type=TXT` }
+];
+
+// TXT data arrives as one or more quoted strings: "abc" "def"
+const txtValue = data => (String(data).match(/"((?:[^"\\]|\\.)*)"/g) || [String(data)])
+  .map(s => s.replace(/^"|"$/g, '')).join('');
+
+async function queryResolver(resolver, names, expected, signal) {
+  for (const name of names) {
+    const res = await fetch(resolver.url(name), { signal, headers: { Accept: 'application/dns-json' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const found = (data.Answer || []).filter(a => a.type === 16).map(a => txtValue(a.data).trim().toLowerCase());
+    if (found.includes(expected)) return { ok: true, name };
+  }
+  return { ok: false };
+}
+
+async function checkDnsRecord() {
+  const out = $('#dnsCheckResult');
+  const input = $('#dnsDomain');
+  if (!out || !input || !currentFingerprint) return;
+
+  const domain = normalizeDomainInput(input.value);
+  if (!domain) {
+    out.innerHTML = errorHtml('Enter one of the domains your CA permits.');
+    input.focus();
+    return;
+  }
+
+  out.innerHTML = spinnerHtml('Checking DNS...');
+  const ctrl = startRequest('dnsCheck');
+
+  // Use the API's own domain rules first
+  try {
+    const v = await fetchJSON('validateDomain', `/api/validate-domain?domain=${encodeURIComponent(domain)}`);
+    if (v && v.isValid === false) {
+      out.innerHTML = errorHtml(v.error || 'That is not a valid domain name.');
+      return;
+    }
+  } catch (e) {
+    if (isAbort(e)) return;
+    // Validation is advisory; carry on if the endpoint is unavailable
+  }
+
+  const expected = `openauthority-ca-sha512=${currentFingerprint}`;
+  const names = [`_openauthority.${domain}`, domain];
+  const results = await Promise.all(DOH_RESOLVERS.map(r =>
+    queryResolver(r, names, expected, ctrl.signal).then(x => ({ ...x, resolver: r.name }), e => ({ ok: false, error: e, resolver: r.name }))
+  ));
+  if (ctrl.signal.aborted || results.some(r => isAbort(r.error))) return;
+  if (controllers.dnsCheck === ctrl) delete controllers.dnsCheck;
+
+  const allOk = results.every(r => r.ok);
+  const rows = results.map(r => `<li class="${r.ok ? 'ok' : 'fail'}">
+      <span class="check-mark" aria-hidden="true">${r.ok ? '✓' : '✗'}</span>
+      <span><span class="check-kind">${esc(r.resolver)}</span> ${r.ok
+        ? `found at <code>${esc(r.name)}</code>`
+        : r.error ? `could not be reached (${esc(r.error.message || 'network error')})` : 'record not found'}</span>
+    </li>`).join('');
+
+  out.innerHTML = `<div class="message ${allOk ? 'message-success' : 'message-error'}"><div>
+      <div class="fw-600">${allOk
+        ? `Both resolvers see the record for ${esc(domain)}.`
+        : `The record for ${esc(domain)} isn't visible to both resolvers yet.`}</div>
+      <ul class="check-list">${rows}</ul>
+      ${allOk ? '' : '<div class="text-xs mt-05">OpenAuthority needs two independent resolvers to agree. If you just published the record, wait a few minutes for caches to expire.</div>'}
+    </div></div>`;
 }
 
 // ============================================
@@ -549,18 +958,16 @@ function searchCertificates() {
   loadCertificates();
 }
 
+function probationProgress(c) {
+  const checks = num(c.successful_verification_count);
+  return `Probationary · ${Math.min(checks, PROBATION_CHECKS)}/${PROBATION_CHECKS} checks`;
+}
+
 function certItemHtml(c) {
-  let statusDisplay = c.status;
+  const statusDisplay = c.status === 'probationary' ? probationProgress(c)
+    : c.status === 'active' ? 'Active' : c.status;
 
-  if (c.status === 'probationary') {
-    const end = new Date(new Date(c.created_at).getTime() + 7 * 24 * 60 * 60 * 1000);
-    const days = Math.ceil((end - Date.now()) / (24 * 60 * 60 * 1000));
-    statusDisplay = `Probationary • ${days}d left`;
-  } else if (c.status === 'active') {
-    statusDisplay = 'Active';
-  }
-
-  return `<div class="cert-item" data-id="${esc(c.id)}" title="Click to view details">
+  return `<a class="cert-item" href="#ca/${num(c.id)}" data-id="${num(c.id)}">
     <div class="cert-header">
       <div>
         <div class="cert-name">${esc(extractCN(c.subject))}</div>
@@ -569,15 +976,16 @@ function certItemHtml(c) {
       <span class="status-badge status-${cssToken(c.status)}">${esc(statusDisplay)}</span>
     </div>
     <div class="cert-meta">
-      <div class="cert-meta-item"><svg class="icon-sm"><use href="#i-cal"/></svg>Valid: ${fmtDate(c.not_before)} – ${fmtDate(c.not_after)}</div>
-      <div class="cert-meta-item"><svg class="icon-sm"><use href="#i-refresh"/></svg>Verified: ${fmtDateTime(c.last_check_at)}</div>
+      <div class="cert-meta-item"><svg class="icon-sm" aria-hidden="true"><use href="#i-cal"/></svg>Valid ${fmtDate(c.not_before)} – ${fmtDate(c.not_after)}</div>
+      <div class="cert-meta-item"><svg class="icon-sm" aria-hidden="true"><use href="#i-refresh"/></svg>Last checked ${timeHtml(c.last_check_at)}</div>
+      <div class="cert-meta-item"><svg class="icon-sm" aria-hidden="true"><use href="#i-clock"/></svg>Enrolled ${fmtDate(c.created_at)}</div>
     </div>
     <div class="cert-constraints">
       <div class="cert-constraints-label">Name Constraints</div>
       <div class="constraint-tags">${constraintTagsHtml(c)}</div>
     </div>
-    <div class="fingerprint"><strong>SHA-512:</strong> ${esc(c.fingerprint_sha512)}</div>
-  </div>`;
+    <div class="fingerprint"><strong>SHA-256</strong> ${esc(c.fingerprint_sha256)}</div>
+  </a>`;
 }
 
 async function loadCertificates() {
@@ -596,12 +1004,18 @@ async function loadCertificates() {
     if (isAbort(e)) return; // a newer request replaced this one
     list.innerHTML = '<div class="empty-state"><p>Failed to load certificates.</p></div>';
     $('#certPagination').innerHTML = '';
+    $('#certSummary').textContent = '';
     setBusy(list, false);
     return;
   }
 
   certTotalPages = num(data.pagination?.totalPages) || 1;
+  const total = num(data.pagination?.total);
   const certs = data.certificates || [];
+
+  $('#certSummary').textContent = certSearch
+    ? `${total.toLocaleString()} match${total === 1 ? '' : 'es'} for “${certSearch}”`
+    : `${total.toLocaleString()} certificate ${total === 1 ? 'authority' : 'authorities'} enrolled`;
 
   if (!certs.length) {
     list.innerHTML = '<div class="empty-state"><p>No certificates found.</p></div>';
@@ -617,21 +1031,94 @@ async function loadCertificates() {
 }
 
 // ============================================
-// AUDIT LOG
+// TRANSPARENCY
 // ============================================
+
+async function loadTreeHead() {
+  const box = $('#treeHead');
+  if (!box) return;
+  let h;
+  try {
+    h = await fetchJSON('treeHead', '/api/transparency/tree-head');
+  } catch (e) {
+    if (isAbort(e)) return;
+    box.innerHTML = `<div class="empty-state"><p>${e.status === 404 ? 'No checkpoint has been published yet.' : 'Failed to load the tree head.'}</p></div>`;
+    return;
+  }
+  const current = num(h.currentTreeSize ?? h.treeSize);
+  const pending = Math.max(0, current - num(h.treeSize));
+  box.innerHTML = `
+    <div class="kv"><div class="detail-label">Log entries</div><div class="kv-value big">${fmtNum(current)}</div>
+      <div class="kv-note">${pending ? `${fmtNum(pending)} not yet in a checkpoint` : 'All covered by the latest checkpoint'}</div></div>
+    <div class="kv"><div class="detail-label">Latest checkpoint</div><div class="kv-value big">#${num(h.checkpointId)}</div>
+      <div class="kv-note">Signed ${timeHtml(h.timestamp)} · tree size ${fmtNum(h.treeSize)}</div></div>
+    <div class="kv"><div class="detail-label">Signature</div><div class="kv-value">${h.signature ? esc(h.signatureAlgorithm || 'Signed') : 'Unsigned'}</div>
+      <div class="kv-note">${esc(h.canonicalization || '')}</div></div>
+    <div class="kv kv-wide"><div class="detail-label">Root hash ${copyBtnHtml(h.rootHash || '', 'root hash')}</div><code class="kv-hash">${esc(h.rootHash)}</code></div>`;
+}
+
+function checkpointHtml(cp) {
+  const anchors = Array.isArray(cp.external_anchors) ? cp.external_anchors : [];
+  const rfc3161 = anchors.find(a => a?.type === 'rfc3161');
+  const badges = [];
+  badges.push(cp.signature
+    ? '<span class="anchor-badge ok">Signed</span>'
+    : '<span class="anchor-badge">Unsigned</span>');
+  if (cp.rekor_entry_uuid) {
+    const url = safeUrl(`https://search.sigstore.dev/?uuid=${encodeURIComponent(cp.rekor_entry_uuid)}`);
+    const idx = cp.rekor_log_index !== undefined && cp.rekor_log_index !== null ? ` · index ${fmtNum(cp.rekor_log_index)}` : '';
+    badges.push(`<a class="anchor-badge ok" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Rekor${idx} ↗</a>`);
+  } else {
+    badges.push('<span class="anchor-badge">Rekor pending</span>');
+  }
+  if (rfc3161) badges.push(`<span class="anchor-badge ok" title="${fmtDateTime(rfc3161.timestamp)}">RFC 3161</span>`);
+  if (cp.consistency_proof) badges.push('<span class="anchor-badge ok">Consistency proof</span>');
+
+  return `<div class="checkpoint">
+    <div class="checkpoint-main">
+      <a class="checkpoint-id" href="/api/transparency/checkpoint/${num(cp.id)}" target="_blank" rel="noopener">#${num(cp.id)}</a>
+      <span class="checkpoint-size">${fmtNum(cp.tree_size)} entries</span>
+      <span class="checkpoint-time">${timeHtml(cp.timestamp)}</span>
+    </div>
+    <div class="checkpoint-root"><span class="c-tertiary">root</span> <code>${shortHash(cp.root_hash, 24)}</code></div>
+    <div class="anchor-badges">${badges.join('')}</div>
+  </div>`;
+}
+
+async function loadCheckpoints() {
+  const list = $('#checkpointList');
+  if (!list) return;
+  setBusy(list, true, 'Loading checkpoints...');
+  let data;
+  try {
+    data = await fetchJSON('checkpoints', `/api/transparency/checkpoints?page=${num(checkpointPage)}&limit=5`);
+  } catch (e) {
+    if (isAbort(e)) return;
+    list.innerHTML = '<div class="empty-state"><p>Failed to load checkpoints.</p></div>';
+    setBusy(list, false);
+    return;
+  }
+  const cps = data.checkpoints || [];
+  list.innerHTML = cps.length ? cps.map(checkpointHtml).join('') : '<div class="empty-state"><p>No checkpoints yet.</p></div>';
+  renderPagination('checkpointPagination', checkpointPage, num(data.pagination?.totalPages) || 1, p => {
+    checkpointPage = p;
+    loadCheckpoints();
+  });
+  setBusy(list, false);
+}
 
 async function loadAuditLog() {
   const log = $('#auditLog');
   if (!log) return;
 
-  setBusy(log, true, 'Loading audit log...');
+  setBusy(log, true, 'Loading log entries...');
 
   let data;
   try {
     data = await fetchJSON('audit', `/api/audit?page=${num(auditPage)}&limit=10`);
   } catch (e) {
     if (isAbort(e)) return;
-    log.innerHTML = '<div class="empty-state"><p>Failed to load audit log.</p></div>';
+    log.innerHTML = '<div class="empty-state"><p>Failed to load the log.</p></div>';
     $('#auditPagination').innerHTML = '';
     setBusy(log, false);
     return;
@@ -641,17 +1128,17 @@ async function loadAuditLog() {
   const logs = data.logs || [];
 
   if (!logs.length) {
-    log.innerHTML = '<div class="empty-state"><p>No verification logs yet.</p></div>';
+    log.innerHTML = '<div class="empty-state"><p>No log entries yet.</p></div>';
     $('#auditPagination').innerHTML = '';
   } else {
-    log.innerHTML = '<div class="table-wrapper"><table class="audit-table stack-table"><thead><tr><th>Time</th><th>Subject</th><th>Type</th><th>Target</th><th>Result</th><th>Leaf Hash</th></tr></thead><tbody>' +
+    log.innerHTML = '<div class="table-wrapper"><table class="audit-table stack-table"><thead><tr><th>Time</th><th>Event</th><th>CA</th><th>Target</th><th>Result</th><th>Log</th></tr></thead><tbody>' +
       logs.map(l => `<tr>
         <td data-label="Time">${fmtDateTime(l.checked_at)}</td>
-        <td data-label="Subject">${esc(extractCN(l.subject))}</td>
-        <td data-label="Type">${esc(String(l.check_type ?? '').toUpperCase())}</td>
-        <td data-label="Target" style="font-family:var(--font-mono);font-size:.75rem">${esc(l.target)}</td>
-        <td data-label="Result">${passFailHtml(l.success)}</td>
-        <td data-label="Leaf Hash" style="font-family:var(--font-mono);font-size:.625rem">${l.leaf_hash ? esc(String(l.leaf_hash).substring(0, 12)) + '...' : 'N/A'}</td>
+        <td data-label="Event">${eventLabelHtml(l)}</td>
+        <td data-label="CA"><a href="#ca/${num(l.ca_id)}" data-id="${num(l.ca_id)}">${esc(extractCN(l.subject))}</a></td>
+        <td data-label="Target" class="cell-target">${entryTargetHtml(l)}</td>
+        <td data-label="Result">${eventResultHtml(l)}</td>
+        <td data-label="Log">${entryLinksHtml(l)}</td>
       </tr>`).join('') + '</tbody></table></div>';
 
     renderPagination('auditPagination', auditPage, auditTotalPages, p => {
@@ -675,7 +1162,7 @@ async function verifyAuditLog() {
     data = await fetchJSON('verify', '/api/audit/verify', { allowErrorStatus: true });
   } catch (e) {
     if (isAbort(e)) return;
-    div.innerHTML = `<div class="message message-error"><span>Verification failed: ${esc(e.message)}</span></div>`;
+    div.innerHTML = errorHtml(`Verification failed: ${e.message}`);
     return;
   }
 
@@ -688,7 +1175,7 @@ async function verifyAuditLog() {
     let details = `<strong>${num(local.entriesVerified)}/${num(local.totalEntries)}</strong> entries verified`;
 
     if (num(merkle.currentTreeSize) > 0) {
-      details += ` • Merkle root: <code>${esc(String(merkle.computedRoot ?? '').substring(0, 12))}...</code>`;
+      details += ` • Merkle root: <code>${shortHash(merkle.computedRoot)}</code>`;
     }
 
     if (num(rekor.total) > 0) {
@@ -696,29 +1183,79 @@ async function verifyAuditLog() {
     }
 
     div.innerHTML = `<div class="message message-success">
-      <svg class="icon"><use href="#i-check"/></svg>
+      <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>
       <div>
-        <div style="font-weight:600;margin-bottom:.25rem">${esc(data.summary)}</div>
-        <div style="font-size:.875rem;opacity:.9">${details}</div>
+        <div class="fw-600 mb-05">${esc(data.summary)}</div>
+        <div class="text-sm">${details}</div>
         ${rekorResults.length > 0 ?
-          `<div style="margin-top:.5rem;font-size:.75rem">
+          `<div class="entry-links mt-05">
             ${rekorResults.map(r =>
-              `<a href="${esc(safeUrl(r.searchUrl))}" target="_blank" rel="noopener noreferrer" style="color:inherit;margin-right:1rem">
-                ${r.valid ? '✓' : '✗'} Rekor: ${esc(String(r.uuid ?? '').substring(0, 16))}...
-              </a>`
+              `<a href="${esc(safeUrl(r.searchUrl))}" target="_blank" rel="noopener noreferrer">${r.valid ? '✓' : '✗'} Rekor ${shortHash(r.uuid, 16)}</a>`
             ).join('')}
           </div>` : ''}
+        <div class="text-xs mt-05">This is the operator checking itself. See “Verify it yourself” below for an independent check.</div>
       </div>
     </div>`;
   } else {
     const errorMsg = local.error || merkle.error || data.error || 'Unknown error';
     div.innerHTML = `<div class="message message-error">
-      <svg class="icon"><use href="#i-x"/></svg>
+      <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
       <div>
-        <div style="font-weight:600;margin-bottom:.25rem">${esc(data.summary || 'Verification failed')}</div>
-        <div style="font-size:.875rem">${esc(errorMsg)}</div>
+        <div class="fw-600 mb-05">${esc(data.summary || 'Verification failed')}</div>
+        <div class="text-sm">${esc(errorMsg)}</div>
       </div>
     </div>`;
+  }
+}
+
+// ============================================
+// EXPORT: CURRENT RELEASE
+// ============================================
+
+async function loadReleaseInfo() {
+  const box = $('#releaseInfo');
+  if (!box) return;
+  const ctrl = startRequest('release');
+  try {
+    // The PEM bundle is small and carries the release identifiers in headers
+    const res = await fetch('/api/export?format=pem', { signal: ctrl.signal });
+    if (!res.ok) {
+      let msg = 'No trust store release has been published yet.';
+      try { msg = (await res.json()).error || msg; } catch { /* not JSON */ }
+      finishRequest('release', ctrl);
+      box.innerHTML = `<p class="text-sm c-secondary">${esc(msg)}</p>`;
+      return;
+    }
+    const bytes = await res.arrayBuffer();
+    finishRequest('release', ctrl);
+    const text = new TextDecoder().decode(bytes);
+    const count = (text.match(/-----BEGIN CERTIFICATE-----/g) || []).length;
+    const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+      .map(b => b.toString(16).padStart(2, '0')).join('');
+    const releaseId = res.headers.get('X-Release-Id');
+    const checkpointId = res.headers.get('X-Checkpoint-Id');
+    const root = res.headers.get('X-Tree-Root');
+    const treeSize = res.headers.get('X-Tree-Size');
+    // The signed manifest's contentHash, also sent as a header: check the download against it
+    const contentHash = (res.headers.get('X-Content-Hash') || '').toLowerCase();
+    const hashNote = !contentHash
+      ? 'Compare with <code>contentHash</code> in the signed release.'
+      : contentHash === digest
+        ? '<span class="result result-pass">✓ Matches the signed release’s <code>contentHash</code></span>'
+        : `<span class="result result-fail">✗ Does not match the signed release’s <code>contentHash</code> (${shortHash(contentHash, 16)})</span>`;
+
+    box.innerHTML = `
+      <div class="release-head"><span class="eyebrow-sm">Current release</span>${releaseId ? `<span class="release-id">#${esc(releaseId)}</span>` : ''}</div>
+      <div class="kv-grid compact">
+        <div class="kv"><div class="detail-label">CAs included</div><div class="kv-value big">${fmtNum(count)}</div></div>
+        <div class="kv"><div class="detail-label">Checkpoint</div><div class="kv-value big">${checkpointId ? `#${esc(checkpointId)}` : '—'}</div>${treeSize ? `<div class="kv-note">Tree size ${fmtNum(treeSize)}</div>` : ''}</div>
+        ${root ? `<div class="kv kv-wide"><div class="detail-label">Tree root ${copyBtnHtml(root, 'tree root')}</div><code class="kv-hash">${esc(root)}</code></div>` : ''}
+        <div class="kv kv-wide"><div class="detail-label">PEM bundle SHA-256 ${copyBtnHtml(digest, 'bundle hash')}</div><code class="kv-hash">${esc(digest)}</code>
+          <div class="kv-note">${hashNote}</div></div>
+      </div>`;
+  } catch (e) {
+    if (isAbort(e)) return;
+    box.innerHTML = '<p class="text-sm c-secondary">Could not load the current release.</p>';
   }
 }
 
@@ -733,7 +1270,7 @@ function renderPagination(id, current, total, onChange) {
     return;
   }
 
-  let html = `<button class="pagination-btn" data-page="${current - 1}"${current === 1 ? ' disabled' : ''}>← Prev</button>`;
+  let html = `<button class="pagination-btn" data-page="${current - 1}"${current === 1 ? ' disabled' : ''} aria-label="Previous page">← Prev</button>`;
 
   const max = 5;
   let start = Math.max(1, current - Math.floor(max / 2));
@@ -746,12 +1283,12 @@ function renderPagination(id, current, total, onChange) {
   if (start > 1) html += '<span class="pagination-info">...</span>';
 
   for (let i = start; i <= end; i++) {
-    html += `<button class="pagination-btn${i === current ? ' active' : ''}" data-page="${i}">${i}</button>`;
+    html += `<button class="pagination-btn${i === current ? ' active' : ''}" data-page="${i}"${i === current ? ' aria-current="page"' : ''}>${i}</button>`;
   }
 
   if (end < total) html += '<span class="pagination-info">...</span>';
 
-  html += `<button class="pagination-btn" data-page="${current + 1}"${current === total ? ' disabled' : ''}>Next →</button>`;
+  html += `<button class="pagination-btn" data-page="${current + 1}"${current === total ? ' disabled' : ''} aria-label="Next page">Next →</button>`;
   html += `<span class="pagination-info">Page ${current} of ${total}</span>`;
 
   el.innerHTML = html;
@@ -769,85 +1306,184 @@ function renderPagination(id, current, total, onChange) {
 // MODAL
 // ============================================
 
+let modalReturnFocus = null;
+let currentCert = null;
+
+const isModalOpen = () => $('#certModal')?.style.display !== 'none';
+
+// User opened a CA from the list: give it its own history entry (#ca/<id>)
 function openCertModal(id) {
-  $('#certModal').style.display = 'flex';
-  document.body.style.overflow = 'hidden';
+  saveScrollPosition();
+  history.pushState({ tab: 'certificates', modal: true }, '', '#ca/' + num(id));
+  showCertModal(id);
+}
+
+function showCertModal(id) {
+  const modal = $('#certModal');
+  if (!isModalOpen()) {
+    modalReturnFocus = document.activeElement;
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+  }
+  $('#modalCloseBtn').focus();
   loadCertificateDetails(id);
 }
 
-function closeCertModal() {
+// Hide without touching history (used when the route changes)
+function hideCertModal() {
   abortRequest('certDetail');
-  abortRequest('certAudit');
+  if (!isModalOpen()) return;
   $('#certModal').style.display = 'none';
   document.body.style.overflow = '';
+  currentCert = null;
+  if (modalReturnFocus?.isConnected) modalReturnFocus.focus({ preventScroll: true });
+  modalReturnFocus = null;
+}
+
+// User closed the dialog: leave #ca/<id> too
+function closeCertModal() {
+  if (!isModalOpen()) return;
+  if (/^#ca\//.test(window.location.hash)) {
+    if (history.state?.modal) {
+      history.back(); // the hashchange handler hides the dialog
+      return;
+    }
+    history.replaceState({ tab: 'certificates' }, '', '#certificates');
+  }
+  hideCertModal();
+}
+
+// Keep keyboard focus inside the open dialog
+function trapModalFocus(e) {
+  const focusable = $$('#certModal a[href], #certModal button:not([disabled]), #certModal [tabindex]:not([tabindex="-1"])')
+    .filter(el => el.offsetParent !== null);
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  } else if (!$('#certModal').contains(document.activeElement)) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+function downloadCurrentPem() {
+  if (!currentCert?.pem_data) return;
+  const name = (extractCN(currentCert.subject).replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'certificate') + '.pem';
+  const url = URL.createObjectURL(new Blob([currentCert.pem_data], { type: 'application/x-pem-file' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportStatusHtml(c) {
+  const e = c.eligibility_status || {};
+  if (e.eligible_for_export) return '<span class="result result-pass">✓ In current exports</span>';
+  if (c.status === 'probationary') return '<span class="c-secondary">Not until promoted</span>';
+  return `<span class="result result-fail">✗ Excluded</span>${e.reason ? `<div class="kv-note">${esc(e.reason)}</div>` : ''}`;
+}
+
+function identityRowHtml(label, value) {
+  if (!value) return '';
+  return `<div class="id-row"><div class="detail-label">${esc(label)} ${copyBtnHtml(value, label)}</div><div class="detail-value mono">${esc(value)}</div></div>`;
 }
 
 async function loadCertificateDetails(id) {
   const content = $('#modalContent');
   const title = $('#modalCertName');
 
-  // A different certificate may have been open before; clear its audit rows
-  abortRequest('certAudit');
   title.textContent = 'Certificate Details';
   content.innerHTML = spinnerHtml('Loading certificate details...');
+  currentCert = null;
 
   let c;
   try {
     c = await fetchJSON('certDetail', `/api/certificate/${encodeURIComponent(id)}`);
   } catch (e) {
     if (isAbort(e)) return;
-    content.innerHTML = `<div class="message message-error"><span>Failed to load certificate: ${esc(e.message)}</span></div>`;
+    content.innerHTML = errorHtml(e.status === 404 ? 'This certificate was not found.' : `Failed to load certificate: ${e.message}`);
     return;
   }
 
+  currentCert = c;
   title.textContent = extractCN(c.subject);
 
-  const needed = 28;
-  const verifications = num(c.total_successful_verifications);
-  const vProg = Math.min(100, (verifications / needed) * 100);
-  const days = Math.floor((Date.now() - new Date(c.created_at).getTime()) / (24 * 60 * 60 * 1000));
-  const dProg = Math.min(100, (days / 7) * 100);
-  const eligible = c.eligibility_status?.eligible_for_export || c.status === 'active';
+  const checks = num(c.successful_verification_count ?? c.total_successful_verifications);
+  const vProg = Math.min(100, (checks / PROBATION_CHECKS) * 100);
+  const days = Math.max(0, Math.floor((Date.now() - new Date(c.created_at).getTime()) / 86400000));
+  const dProg = Math.min(100, (days / PROBATION_DAYS) * 100);
+  const failures = num(c.consecutive_failures);
+  const log = Array.isArray(c.audit_log) ? c.audit_log : [];
+  const addedEntry = log.find(l => l.check_type === 'certificate_added');
+  const proof = c.inclusion_proof;
 
   content.innerHTML = `
     <div class="detail-grid">
       <div class="detail-item"><div class="detail-label">Status</div><div class="detail-value"><span class="status-badge status-${cssToken(c.status)}">${esc(c.status)}</span></div></div>
-      <div class="detail-item"><div class="detail-label">First Seen</div><div class="detail-value">${fmtDateTime(c.created_at)}</div></div>
-      <div class="detail-item"><div class="detail-label">Last Verified</div><div class="detail-value">${fmtDateTime(c.last_check_at)}</div></div>
-      <div class="detail-item"><div class="detail-label">Next Verification</div><div class="detail-value">${c.next_verification ? fmtDateTime(c.next_verification) : 'Pending'}</div></div>
-      <div class="detail-item"><div class="detail-label">Valid From</div><div class="detail-value">${fmtDate(c.not_before)}</div></div>
-      <div class="detail-item"><div class="detail-label">Valid Until</div><div class="detail-value">${fmtDate(c.not_after)}</div></div>
+      <div class="detail-item"><div class="detail-label">Trust store</div><div class="detail-value">${exportStatusHtml(c)}</div></div>
+      <div class="detail-item"><div class="detail-label">Failed checks in a row</div><div class="detail-value${failures ? ' c-danger' : ''}">${failures} of ${MAX_CONSECUTIVE_FAILURES}</div></div>
+      <div class="detail-item"><div class="detail-label">Enrolled</div><div class="detail-value">${fmtDateTime(c.first_seen || c.created_at)}</div></div>
+      <div class="detail-item"><div class="detail-label">Last successful check</div><div class="detail-value">${c.last_verified ? timeHtml(c.last_verified) : 'None yet'}</div></div>
+      <div class="detail-item"><div class="detail-label">Next check</div><div class="detail-value">${c.next_verification ? timeHtml(c.next_verification) : 'Pending'}</div></div>
+      <div class="detail-item"><div class="detail-label">Checks</div><div class="detail-value">${fmtNum(c.total_successful_verifications)} passed · ${fmtNum(c.total_failed_verifications)} failed</div></div>
+      <div class="detail-item"><div class="detail-label">Valid from</div><div class="detail-value">${fmtDate(c.not_before)}</div></div>
+      <div class="detail-item"><div class="detail-label">Valid until</div><div class="detail-value">${fmtDate(c.not_after)}</div></div>
     </div>
     ${c.status === 'probationary' ? `
-      <div class="eligibility-box${eligible ? ' eligible' : ''}">
-        <div class="eligibility-title">${eligible ? '✓ Eligible for Promotion' : '⏳ Promotion Progress'}</div>
-        <div class="eligibility-details">
-          <strong>Time requirement:</strong> ${days}/7 days (${Math.round(dProg)}%)<br>
-          <strong>Verification requirement:</strong> ${verifications}/${needed} checks (${Math.round(vProg)}%)
-        </div>
-        <div class="progress-bar"><div class="progress-fill" style="width:${Math.min(dProg, vProg)}%"></div></div>
+      <div class="eligibility-box${dProg >= 100 && vProg >= 100 ? ' eligible' : ''}">
+        <div class="eligibility-title">${dProg >= 100 && vProg >= 100 ? '✓ Ready for promotion' : 'Promotion progress'}</div>
+        <div class="progress-row"><span>Time</span><div class="progress-bar"><div class="progress-fill" style="width:${dProg}%"></div></div><span>${Math.min(days, PROBATION_DAYS)}/${PROBATION_DAYS} days</span></div>
+        <div class="progress-row"><span>Checks</span><div class="progress-bar"><div class="progress-fill" style="width:${vProg}%"></div></div><span>${Math.min(checks, PROBATION_CHECKS)}/${PROBATION_CHECKS} passed</span></div>
       </div>
     ` : ''}
     <div class="cert-constraints mb-15">
       <div class="cert-constraints-label">Name Constraints</div>
       <div class="constraint-tags">${constraintTagsHtml(c)}</div>
     </div>
-    <div class="detail-item mb-15"><div class="detail-label">Subject</div><div class="detail-value mono">${esc(c.subject)}</div></div>
-    <div class="detail-item mb-15"><div class="detail-label">SHA-512 Fingerprint</div><div class="detail-value mono">${esc(c.fingerprint_sha512)}</div></div>
-    <div class="modal-section-title">Verification History</div>
+    <div class="modal-section-title">Identity</div>
+    <div class="id-list mb-15">
+      ${identityRowHtml('Subject', c.subject)}
+      ${c.issuer && c.issuer !== c.subject ? identityRowHtml('Issuer', c.issuer) : ''}
+      ${identityRowHtml('Serial number', c.serial_number)}
+      ${identityRowHtml('SHA-256 fingerprint', c.fingerprint_sha256)}
+      ${identityRowHtml('SHA-512 fingerprint', c.fingerprint_sha512)}
+    </div>
+    <div class="export-actions mb-15">
+      ${c.pem_data ? '<button type="button" class="btn btn-secondary" id="downloadPemBtn"><svg class="icon-sm" aria-hidden="true"><use href="#i-download"/></svg>Download certificate</button>' : ''}
+      <a class="btn btn-secondary" href="/api/certificate/${num(c.id)}" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-code"/></svg>Raw JSON</a>
+    </div>
+    ${proof ? `
+      <div class="proof-box mb-15">
+        <div class="modal-section-title">In the transparency log</div>
+        <p class="text-sm c-secondary">The enrollment entry is leaf <strong>#${fmtNum(proof.leafIndex)}</strong> of a ${fmtNum(proof.treeSize)}-entry tree, proven by ${fmtNum((proof.siblings || []).length)} sibling hashes up to root <code>${shortHash(proof.root, 16)}</code>.</p>
+        ${addedEntry ? `<a class="text-sm" href="/api/transparency/proof/${num(addedEntry.id)}" target="_blank" rel="noopener">View inclusion proof ↗</a>` : ''}
+      </div>` : ''}
+    <div class="modal-section-title">History</div>
     <div class="table-wrapper">
       <table class="cert-audit-table stack-table">
-        <thead><tr><th>Time</th><th>Type</th><th>Target</th><th>Result</th></tr></thead>
-        <tbody id="certAuditBody"><tr><td colspan="4" style="text-align:center;color:var(--text-secondary)">Loading...</td></tr></tbody>
+        <thead><tr><th>Time</th><th>Event</th><th>Target</th><th>Result</th><th>Log</th></tr></thead>
+        <tbody id="certAuditBody"></tbody>
       </table>
       <div id="certAuditPagination" class="audit-pagination"></div>
     </div>`;
 
-  loadCertificateAudit(id);
+  // The detail response already carries the full history
+  auditPagination.logs = log;
+  auditPagination.currentPage = 1;
+  renderAuditPage();
 }
 
 // ============================================
-// AUDIT PAGINATION STATE
+// CERTIFICATE HISTORY (client-side pages)
 // ============================================
 
 const auditPagination = {
@@ -856,94 +1492,39 @@ const auditPagination = {
   perPage: 10
 };
 
-// ============================================
-// LOAD AUDIT
-// ============================================
-
-async function loadCertificateAudit(id) {
-  const tbody = $('#certAuditBody');
-  if (!tbody) return;
-
-  let data;
-  try {
-    data = await fetchJSON('certAudit', `/api/certificate/${encodeURIComponent(id)}/audit`);
-  } catch (e) {
-    if (isAbort(e)) return;
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="4" style="color:var(--danger)">
-          Failed to load audit history
-        </td>
-      </tr>
-    `;
-    return;
-  }
-
-  if (!data.logs?.length) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="4" style="text-align:center;color:var(--text-secondary)">
-          No verification history yet
-        </td>
-      </tr>
-    `;
-    return;
-  }
-
-  // Store logs
-  auditPagination.logs = data.logs;
-  auditPagination.currentPage = 1;
-
-  // Render first page
-  renderAuditPage();
-}
-
-// ============================================
-// RENDER PAGE
-// ============================================
-
 function renderAuditPage() {
   const tbody = $('#certAuditBody');
-
   if (!tbody) return;
 
   const { logs, currentPage, perPage } = auditPagination;
 
+  if (!logs.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">No history yet</td></tr>';
+    renderAuditPagination();
+    return;
+  }
+
   const start = (currentPage - 1) * perPage;
-  const end = start + perPage;
-
-  const pageLogs = logs.slice(start, end);
-
-  tbody.innerHTML = pageLogs.map(l => `
+  tbody.innerHTML = logs.slice(start, start + perPage).map(l => `
     <tr>
       <td data-label="Time">${fmtDateTime(l.checked_at)}</td>
-      <td data-label="Type">${esc(String(l.check_type ?? '').toUpperCase())}</td>
-      <td data-label="Target" style="font-family:var(--font-mono);font-size:.6875rem">
-        ${esc(l.target)}
-      </td>
-      <td data-label="Result">
-        ${passFailHtml(l.success)}
-      </td>
+      <td data-label="Event">${eventLabelHtml(l)}</td>
+      <td data-label="Target" class="cell-target">${entryTargetHtml(l)}</td>
+      <td data-label="Result">${eventResultHtml(l)}</td>
+      <td data-label="Log">${entryLinksHtml(l)}</td>
     </tr>
   `).join('');
 
   renderAuditPagination();
 }
 
-// ============================================
-// RENDER PAGINATION CONTROLS
-// ============================================
-
 function renderAuditPagination() {
   const container = $('#certAuditPagination');
-
   if (!container) return;
 
   const { logs, currentPage, perPage } = auditPagination;
-
   const totalPages = Math.ceil(logs.length / perPage);
 
-  // Hide pagination if only 1 page
   if (totalPages <= 1) {
     container.innerHTML = '';
     return;
@@ -951,36 +1532,16 @@ function renderAuditPagination() {
 
   container.innerHTML = `
     <div class="pagination-controls">
-      <button
-        class="pagination-btn"
-        ${currentPage === 1 ? 'disabled' : ''}
-        onclick="changeAuditPage(${currentPage - 1})"
-      >
-        Previous
-      </button>
-
-      <span class="pagination-info">
-        Page ${currentPage} of ${totalPages}
-      </span>
-
-      <button
-        class="pagination-btn"
-        ${currentPage === totalPages ? 'disabled' : ''}
-        onclick="changeAuditPage(${currentPage + 1})"
-      >
-        Next
-      </button>
+      <button class="pagination-btn" data-audit-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''}>Previous</button>
+      <span class="pagination-info">Page ${currentPage} of ${totalPages}</span>
+      <button class="pagination-btn" data-audit-page="${currentPage + 1}" ${currentPage === totalPages ? 'disabled' : ''}>Next</button>
     </div>
   `;
-}
-
-// ============================================
-// CHANGE PAGE
-// ============================================
-
-function changeAuditPage(page) {
-  auditPagination.currentPage = page;
-  renderAuditPage();
+  container.querySelectorAll('[data-audit-page]').forEach(btn => btn.addEventListener('click', () => {
+    if (btn.disabled) return;
+    auditPagination.currentPage = parseInt(btn.dataset.auditPage, 10);
+    renderAuditPage();
+  }));
 }
 
 // ============================================
@@ -989,9 +1550,10 @@ function changeAuditPage(page) {
 
 document.addEventListener('DOMContentLoaded', () => {
   initRouter();
-  highlightRecommendedDownload();
 
-  // Warm the cache for the other tabs once the page is idle
-  const whenIdle = window.requestIdleCallback || (cb => setTimeout(cb, 1500));
-  window.addEventListener('load', () => whenIdle(prefetchAllPartials), { once: true });
+  // Warm the cache for the other tabs and fetch live numbers once the page is idle
+  window.addEventListener('load', () => whenIdle(() => {
+    prefetchAllPartials();
+    loadLiveStats();
+  }), { once: true });
 });
