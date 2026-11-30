@@ -177,13 +177,19 @@ function releaseDnssec() {
     releaseDnssecPromise = fetch('/api/export?format=json')
       .then(r => (r.ok ? r.json() : null))
       .then(d => {
-        const map = new Map();
+        const map = new Map();       // CA id -> dnssec, since release format 3
+        const included = new Set();  // CA ids in the release
+        const excluded = new Map();  // CA id -> reason an active CA was left out
         for (const c of d?.manifest?.certificates || []) {
+          included.add(String(c.ca_id));
           if (c?.dnssec?.status) map.set(String(c.ca_id), c.dnssec);
         }
-        return { releaseId: d?.release?.id ?? d?.manifest?.release_id ?? null, map };
+        for (const x of d?._meta?.excluded || d?.release?.excluded || []) {
+          excluded.set(String(x.ca_id), x.reason || '');
+        }
+        return { loaded: !!d?.manifest, releaseId: d?.release?.id ?? d?.manifest?.release_id ?? null, map, included, excluded };
       })
-      .catch(() => ({ releaseId: null, map: new Map() }));
+      .catch(() => ({ loaded: false, releaseId: null, map: new Map(), included: new Set(), excluded: new Map() }));
   }
   return releaseDnssecPromise;
 }
@@ -250,7 +256,11 @@ function caDnssec(caId, logs) {
       if (!res.ok) throw new Error(`Request failed (${res.status})`);
       entries = (await res.json()).logs || [];
     }
-    const domains = await dnssecFromLog(entries);
+    let domains = await dnssecFromLog(entries);
+    // No successful checks in the loaded history: fall back to the release's own list
+    if (fromRelease && !domains.length) {
+      domains = (fromRelease.domains || []).map(d => ({ domain: d.domain, status: d.status }));
+    }
     // In the dialog: per-domain detail from the evidence, overall status from the signed release when it has one
     return fromRelease
       ? { ...summarize(domains, 'release', fromRelease), releaseId }
@@ -263,14 +273,103 @@ function caDnssec(caId, logs) {
   return p;
 }
 
+// ============================================
+// CA BADGES
+// ============================================
+// Tones: good (a positive property), neutral (worth knowing), warn (needs
+// attention), bad (a problem). Each badge appears only when its data is
+// present, so older API responses simply show fewer badges.
+
+const EXPIRY_WARNING_DAYS = 90;
+const STALE_HOURS = 48;          // VERIFICATION_STALENESS_HOURS in the API
+const DAY_MS = 86400000;
+
+function badgeHtml(tone, label, title, icon) {
+  return `<span class="ca-badge tone-${cssToken(tone)}" title="${esc(title)}">${icon ? `<svg class="icon-sm" aria-hidden="true"><use href="#${icon}"/></svg>` : ''}${esc(label)}</span>`;
+}
+
 function dnssecBadgeHtml(s) {
-  if (!s || (s.status !== 'proven' && s.status !== 'partial')) return '';
-  const all = s.status === 'proven';
+  if (!s || !s.total) return '';
   const from = s.source === 'release' ? 'the signed trust store release' : 'the check evidence';
-  const title = all
-    ? `Every domain's latest successful DNS check was a DNSSEC-signed answer validated to the root (from ${from})`
-    : `${s.proven} of ${s.total} domains had a DNSSEC-validated answer at their latest successful check (from ${from})`;
-  return `<span class="dnssec-badge${all ? '' : ' partial'}" title="${esc(title)}"><svg class="icon-sm" aria-hidden="true"><use href="#i-shield-check"/></svg>DNSSEC${all ? '' : ` · ${s.proven}/${s.total}`}</span>`;
+  if (s.status === 'proven') {
+    return badgeHtml('good', 'DNSSEC', `Every domain's latest successful DNS check was a DNSSEC-signed answer validated to the root (from ${from})`, 'i-shield-check');
+  }
+  if (s.status === 'partial') {
+    return badgeHtml('neutral', `DNSSEC · ${s.proven}/${s.total}`, `${s.proven} of ${s.total} domains had a DNSSEC-validated answer at their latest successful check (from ${from})`, 'i-shield-check');
+  }
+  // Only claim "no DNSSEC" when every domain's evidence actually recorded an unsigned zone
+  if (s.domains.every(d => d.status === 'unsigned' || d.status === 'unsupported')) {
+    return badgeHtml('neutral', 'No DNSSEC', 'No domain is DNSSEC-signed, so checks rely on two independent resolvers agreeing');
+  }
+  return '';
+}
+
+const keyLabel = k => !k ? '' : k.type === 'EC' ? `EC ${k.curve || ''}`.trim()
+  : k.bits ? `${k.type} ${k.bits}` : k.type;
+const sigHash = k => (/(md5|sha1|sha-?1|sha256|sha384|sha512)/i.exec(k?.signature_algorithm || '')?.[1] || '').toUpperCase().replace('SHA', 'SHA-').replace('SHA--', 'SHA-');
+
+function weakKeyReason(k) {
+  if (!k) return '';
+  const reasons = [];
+  if ((k.type === 'RSA' || k.type === 'RSA-PSS') && k.bits && k.bits < 2048) reasons.push(`a ${k.bits}-bit RSA key (under 2048 bits)`);
+  if (/md5|sha1/i.test(k.signature_algorithm || '')) reasons.push(`a ${k.signature_algorithm} signature`);
+  return reasons.join(' and ');
+}
+
+// Active CA with no successful check for STALE_HOURS (needs last_success_at from the API)
+function isStale(c) {
+  if (!('last_success_at' in c) || c.status !== 'active') return false;
+  const last = c.last_success_at ? new Date(c.last_success_at).getTime() : NaN;
+  return !Number.isFinite(last) || Date.now() - last > STALE_HOURS * 3600e3;
+}
+
+// Badges that come straight from the certificate API (shown immediately)
+function healthBadges(c) {
+  const out = [];
+  const now = Date.now();
+
+  if (c.ip_scope === 'unconstrained') {
+    out.push(badgeHtml('warn', 'IP: any', 'This CA lists no IP ranges and doesn’t exclude IP addresses, so it can sign for any IP address. See the FAQ for why this is accepted.'));
+  } else if (c.ip_scope === 'permitted') {
+    out.push(badgeHtml('good', 'IP: RDAP-verified', 'This CA may issue only for its listed IP ranges, each verified through RDAP'));
+  }
+
+  const failures = num(c.consecutive_failures);
+  if (c.consecutive_failures !== undefined && failures > 0) {
+    out.push(badgeHtml('bad', `Failing checks ${failures}/${MAX_CONSECUTIVE_FAILURES}`,
+      `The last ${failures} check${failures === 1 ? '' : 's'} failed. The CA is revoked after ${MAX_CONSECUTIVE_FAILURES} consecutive failures.`));
+  }
+
+  if (isStale(c)) {
+    out.push(badgeHtml('warn', 'Stale', c.last_success_at
+      ? `No successful check for over ${STALE_HOURS} hours (last ${new Date(c.last_success_at).toLocaleString()}), so it drops out of new trust store releases`
+      : 'No successful check on record, so it isn’t included in trust store releases'));
+  }
+
+  const expires = new Date(c.not_after).getTime();
+  if (Number.isFinite(expires)) {
+    const days = Math.ceil((expires - now) / DAY_MS);
+    if (days <= 0) out.push(badgeHtml('bad', 'Expired', `The certificate expired on ${new Date(c.not_after).toLocaleDateString()}`));
+    else if (days <= EXPIRY_WARNING_DAYS) out.push(badgeHtml('warn', 'Expires soon', `The certificate expires in ${days} day${days === 1 ? '' : 's'} (${new Date(c.not_after).toLocaleDateString()})`));
+  }
+
+  const weak = weakKeyReason(c.key);
+  if (weak) out.push(badgeHtml('bad', 'Weak key', `This CA uses ${weak}`));
+
+  return out;
+}
+
+// Badges that need the trust store release (filled in when it has loaded)
+function releaseBadges(c, s, release) {
+  const out = [dnssecBadgeHtml(s)];
+  const id = String(num(c.id));
+  if (c.status === 'active' && release?.loaded && !release.included.has(id) && !isStale(c)) {
+    const reason = release.excluded.get(id);
+    out.push(badgeHtml('warn', 'Not in release', reason
+      ? `Left out of trust store release${release.releaseId ? ` #${release.releaseId}` : ''}: ${reason}`
+      : `Not in the current trust store release${release.releaseId ? ` (#${release.releaseId})` : ''}. Releases are rebuilt after each checkpoint.`));
+  }
+  return out.filter(Boolean);
 }
 
 function dnssecSectionHtml(s) {
@@ -1134,12 +1233,13 @@ function certItemHtml(c) {
         <div class="cert-name">${esc(extractCN(c.subject))}</div>
         <div class="cert-subject">${esc(c.subject)}</div>
       </div>
-      <span class="cert-badges"><span data-dnssec-slot="${num(c.id)}"></span><span class="status-badge status-${cssToken(c.status)}">${esc(statusDisplay)}</span></span>
+      <span class="cert-badges"><span class="badge-slot" data-release-slot="${num(c.id)}"></span>${healthBadges(c).join('')}<span class="status-badge status-${cssToken(c.status)}">${esc(statusDisplay)}</span></span>
     </div>
     <div class="cert-meta">
       <div class="cert-meta-item"><svg class="icon-sm" aria-hidden="true"><use href="#i-cal"/></svg>Valid ${fmtDate(c.not_before)} – ${fmtDate(c.not_after)}</div>
       <div class="cert-meta-item"><svg class="icon-sm" aria-hidden="true"><use href="#i-refresh"/></svg>Last checked ${timeHtml(c.last_check_at)}</div>
       <div class="cert-meta-item"><svg class="icon-sm" aria-hidden="true"><use href="#i-clock"/></svg>Enrolled ${fmtDate(c.created_at)}</div>
+      ${c.key ? `<div class="cert-meta-item"><svg class="icon-sm" aria-hidden="true"><use href="#i-lock"/></svg>${esc(keyLabel(c.key))}${sigHash(c.key) ? ` · ${esc(sigHash(c.key))}` : ''}</div>` : ''}
     </div>
     <div class="cert-constraints">
       <div class="cert-constraints-label">Name Constraints</div>
@@ -1184,9 +1284,9 @@ async function loadCertificates() {
   } else {
     list.innerHTML = certs.map(certItemHtml).join('');
     // DNSSEC badges arrive separately, from each CA's latest DNS check evidence
-    certs.forEach(c => caDnssec(c.id).then(s => {
-      const slot = list.querySelector(`[data-dnssec-slot="${num(c.id)}"]`);
-      if (slot) slot.innerHTML = dnssecBadgeHtml(s);
+    certs.forEach(c => Promise.all([caDnssec(c.id), releaseDnssec()]).then(([d, release]) => {
+      const slot = list.querySelector(`[data-release-slot="${num(c.id)}"]`);
+      if (slot) slot.innerHTML = releaseBadges(c, d, release).join('');
     }).catch(() => {}));
     renderPagination('certPagination', certPage, certTotalPages, p => {
       certPage = p;
@@ -1563,6 +1663,14 @@ function identityRowHtml(label, value) {
   return `<div class="id-row"><div class="detail-label">${esc(label)} ${copyBtnHtml(value, label)}</div><div class="detail-value mono">${esc(value)}</div></div>`;
 }
 
+function ipScopeNoteHtml(c) {
+  const why = '<a href="#faq" data-switch-tab="faq">Why IP addresses are treated differently</a>';
+  const scope = c.ip_scope || ((c.name_constraints_ip || []).length ? 'permitted' : 'unconstrained');
+  if (scope === 'excluded') return '<p class="constraint-note">All IP addresses are excluded, so this CA can’t issue certificates for any IP address.</p>';
+  if (scope === 'permitted') return '<p class="constraint-note">This CA may issue only for the IP ranges listed, each verified through RDAP.</p>';
+  return `<p class="constraint-note">No IP ranges are listed and IP addresses aren’t excluded, so this CA is not limited by IP address. ${why}</p>`;
+}
+
 async function loadCertificateDetails(id) {
   const content = $('#modalContent');
   const title = $('#modalCertName');
@@ -1592,13 +1700,15 @@ async function loadCertificateDetails(id) {
   const addedEntry = log.find(l => l.check_type === 'certificate_added');
   const proof = c.inclusion_proof;
 
+  const health = healthBadges(c);
   content.innerHTML = `
+    <div class="cert-badges dialog-badges"><span class="badge-slot" id="dialogReleaseBadges"></span>${health.join('')}</div>
     <div class="detail-grid">
       <div class="detail-item"><div class="detail-label">Status</div><div class="detail-value"><span class="status-badge status-${cssToken(c.status)}">${esc(c.status)}</span></div></div>
       <div class="detail-item"><div class="detail-label">Trust store</div><div class="detail-value">${exportStatusHtml(c)}</div></div>
       <div class="detail-item"><div class="detail-label">Failed checks in a row</div><div class="detail-value${failures ? ' c-danger' : ''}">${failures} of ${MAX_CONSECUTIVE_FAILURES}</div></div>
       <div class="detail-item"><div class="detail-label">Enrolled</div><div class="detail-value">${fmtDateTime(c.first_seen || c.created_at)}</div></div>
-      <div class="detail-item"><div class="detail-label">Last successful check</div><div class="detail-value">${c.last_verified ? timeHtml(c.last_verified) : 'None yet'}</div></div>
+      <div class="detail-item"><div class="detail-label">Last successful check</div><div class="detail-value">${(c.last_success_at || c.last_verified) ? timeHtml(c.last_success_at || c.last_verified) : 'None yet'}</div></div>
       <div class="detail-item"><div class="detail-label">Next check</div><div class="detail-value">${c.next_verification ? timeHtml(c.next_verification) : 'Pending'}</div></div>
       <div class="detail-item"><div class="detail-label">Checks</div><div class="detail-value">${fmtNum(c.total_successful_verifications)} passed · ${fmtNum(c.total_failed_verifications)} failed</div></div>
       <div class="detail-item"><div class="detail-label">Valid from</div><div class="detail-value">${fmtDate(c.not_before)}</div></div>
@@ -1614,7 +1724,7 @@ async function loadCertificateDetails(id) {
     <div class="cert-constraints mb-15">
       <div class="cert-constraints-label">Name Constraints</div>
       <div class="constraint-tags">${constraintTagsHtml(c)}</div>
-      ${(c.name_constraints_ip || []).length ? '' : `<p class="constraint-note">No IP ranges are listed, so this CA is not limited by IP address. <a href="#faq" data-switch-tab="faq">Why IP addresses are treated differently</a></p>`}
+      ${ipScopeNoteHtml(c)}
     </div>
     <div class="modal-section-title">DNSSEC <span id="dnssecTitleBadge"></span></div>
     <div id="dnssecInfo" class="mb-15">${spinnerHtml('Reading DNS check evidence...')}</div>
@@ -1623,6 +1733,7 @@ async function loadCertificateDetails(id) {
       ${identityRowHtml('Subject', c.subject)}
       ${c.issuer && c.issuer !== c.subject ? identityRowHtml('Issuer', c.issuer) : ''}
       ${identityRowHtml('Serial number', c.serial_number)}
+      ${c.key ? `<div class="id-row"><div class="detail-label">Key</div><div class="detail-value mono">${esc(keyLabel(c.key))} · ${esc(c.key.signature_algorithm)}</div></div>` : ''}
       ${identityRowHtml('SHA-256 fingerprint', c.fingerprint_sha256)}
       ${identityRowHtml('SHA-512 fingerprint', c.fingerprint_sha512)}
     </div>
@@ -1654,6 +1765,10 @@ async function loadCertificateDetails(id) {
     if (currentCert !== c) return; // the dialog moved on
     $('#dnssecInfo').innerHTML = dnssecSectionHtml(s);
     $('#dnssecTitleBadge').innerHTML = dnssecBadgeHtml(s);
+    releaseDnssec().then(release => {
+      if (currentCert !== c) return;
+      $('#dialogReleaseBadges').innerHTML = releaseBadges(c, s, release).join('');
+    });
   }).catch(() => {
     if (currentCert === c) $('#dnssecInfo').innerHTML = '<p class="text-sm c-secondary">Could not read the DNS check evidence.</p>';
   });
