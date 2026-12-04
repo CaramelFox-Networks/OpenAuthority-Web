@@ -1,6 +1,6 @@
 <div class="card">
   <div class="card-header">
-    <h2 class="card-title">Transparency log</h2>
+    <h1 class="card-title">Transparency log</h1>
     <p class="card-description">Every verification and status change is appended to an RFC 6962 Merkle tree. Signed checkpoints of the tree are anchored in Sigstore Rekor and with an RFC 3161 timestamp authority.</p>
   </div>
   <div id="treeHead" class="kv-grid" aria-live="polite"><div class="loading"><div class="spinner"></div>Loading tree head...</div></div>
@@ -30,6 +30,18 @@
     <a href="/api/audit/export?format=json" class="btn btn-secondary"><svg class="icon-sm" aria-hidden="true"><use href="#i-download"/></svg>Export JSON</a>
     <a href="/api/audit/export?format=csv" class="btn btn-secondary"><svg class="icon-sm" aria-hidden="true"><use href="#i-doc"/></svg>Export CSV</a>
   </div>
+  <div class="log-filters">
+    <label class="field"><span class="field-name">CA</span>
+      <select id="logCa" class="select"><option value="">All CAs</option></select></label>
+    <label class="field"><span class="field-name">Show</span>
+      <select id="logType" class="select">
+        <option value="all">All entries</option>
+        <option value="checks">DNS and RDAP checks</option>
+        <option value="failures">Failed checks</option>
+        <option value="events">Status changes</option>
+      </select></label>
+  </div>
+  <p id="logFilterNote" class="list-summary" aria-live="polite"></p>
   <div id="auditLog"><div class="loading"><div class="spinner"></div>Loading log entries...</div></div>
   <div id="auditPagination" class="pagination"></div>
 </div>

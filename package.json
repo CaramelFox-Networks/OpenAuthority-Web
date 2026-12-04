@@ -1,0 +1,15 @@
+{
+  "name": "openauthority-web",
+  "private": true,
+  "description": "Website for OpenAuthority (openauthority.dev)",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "start": "node tests/server.mjs",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "axe-core": "4.10.2"
+  }
+}

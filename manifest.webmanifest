@@ -1,0 +1,14 @@
+{
+  "name": "OpenAuthority",
+  "short_name": "OpenAuthority",
+  "description": "Least-privilege trust for certificate authorities.",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#f7f7f5",
+  "theme_color": "#0d0f10",
+  "icons": [
+    { "src": "assets/icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "assets/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "assets/icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}
