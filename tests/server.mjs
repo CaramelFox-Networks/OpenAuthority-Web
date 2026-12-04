@@ -1,0 +1,130 @@
+// Test server: serves the site with the headers from _headers (so the CSP is
+// enforced in every test) and a mock of the OpenAuthority API.
+//   node tests/server.mjs [port]
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import * as F from './fixtures.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = Number(process.argv[2] || process.env.PORT || 4173);
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json', '.txt': 'text/plain', '.xml': 'application/xml' };
+
+// Minimal _headers parser: "/path" or "/prefix/*" rules, each followed by indented "Name: value" lines
+function loadHeaderRules() {
+  const rules = [];
+  let current = null;
+  for (const line of fs.readFileSync(path.join(ROOT, '_headers'), 'utf8').split('\n')) {
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    if (!/^\s/.test(line)) { current = { pattern: line.trim(), headers: {} }; rules.push(current); continue; }
+    const i = line.indexOf(':');
+    if (current && i > 0) current.headers[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return rules;
+}
+const RULES = loadHeaderRules();
+const matches = (pattern, p) => pattern.endsWith('*') ? p.startsWith(pattern.slice(0, -1)) : p === pattern;
+const headersFor = p => Object.assign({}, ...RULES.filter(r => matches(r.pattern, p)).map(r => r.headers));
+
+const json = (res, body, status = 200, extra = {}) => {
+  res.writeHead(status, { 'Content-Type': 'application/json', ...extra });
+  res.end(JSON.stringify(body));
+};
+
+function exportSelection(q) {
+  const ip = q.get('ip_scope') || 'bounded', dnssec = q.get('dnssec') || 'any', purpose = q.get('purpose') || 'any';
+  if (!['bounded', 'any'].includes(ip) || !['proven', 'any'].includes(dnssec) || !['email', 'any'].includes(purpose)) return null;
+  return F.RELEASE_CERTS.filter(c =>
+    !(ip === 'bounded' && c.ip_scope === 'unconstrained') &&
+    !(dnssec === 'proven' && c.dnssec.status !== 'proven') &&
+    !(purpose === 'email' && !c.trust_purposes.includes('emailProtection')));
+}
+
+function api(req, res, url) {
+  const q = url.searchParams;
+  const p = url.pathname;
+  let m;
+  if (p === '/api/certificates') {
+    const s = q.get('search') || '';
+    const list = F.CAS.filter(c => !s || c.subject.includes(s) || c.fingerprint_sha512.includes(s) || c.fingerprint_sha256.includes(s));
+    return json(res, { certificates: list, pagination: { page: 1, limit: 10, total: list.length, totalPages: 1 } });
+  }
+  if ((m = /^\/api\/certificate\/(\d+)$/.exec(p))) {
+    const c = F.CAS.find(x => x.id === Number(m[1]));
+    if (!c) return json(res, { error: 'Certificate not found' }, 404);
+    const log = F.LOG.filter(l => l.ca_id === c.id);
+    return json(res, {
+      ...c, pem_data: F.PEM, audit_log: log, first_seen: c.created_at, last_verified: c.last_success_at,
+      next_verification: new Date(Date.now() + 4 * 3600e3).toISOString(),
+      total_successful_verifications: log.filter(l => l.success).length, total_failed_verifications: log.filter(l => !l.success).length,
+      eligibility_status: { eligible_for_export: [1, 2, 6].includes(c.id) },
+      inclusion_proof: { leafHash: 'ab', leafIndex: 3, siblings: [{ hash: '1', position: 'left' }], root: 'cd'.repeat(32), treeSize: 1234 }
+    });
+  }
+  if (p === '/api/audit/verify') {
+    return json(res, { valid: true, summary: `All entries verified ${F.XSS}`, localIntegrity: { valid: true, entriesVerified: 1234, totalEntries: 1234 },
+      merkleTree: { currentTreeSize: 1234, computedRoot: 'cd'.repeat(32) },
+      externalAnchors: { rekor: { verified: 1, total: 1, results: [{ uuid: F.XSS, valid: true, searchUrl: 'javascript:window.__xss=1' }] } } });
+  }
+  if (p === '/api/audit') {
+    const caId = q.get('ca_id');
+    const logs = caId ? F.LOG.filter(l => String(l.ca_id) === caId) : F.LOG;
+    const limit = Number(q.get('limit') || 10), page = Number(q.get('page') || 1);
+    return json(res, { logs: logs.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: logs.length, totalPages: Math.max(1, Math.ceil(logs.length / limit)) } });
+  }
+  if ((m = /^\/api\/evidence\/([0-9a-f]{64})$/.exec(p))) {
+    return F.EVIDENCE_DOCS[m[1]] ? json(res, F.EVIDENCE_DOCS[m[1]]) : json(res, { error: 'Evidence not found' }, 404);
+  }
+  if (p === '/api/transparency/tree-head') return json(res, F.TREE_HEAD);
+  if (p === '/api/transparency/checkpoints') return json(res, { checkpoints: F.CHECKPOINTS, pagination: { page: 1, limit: 5, total: 12, totalPages: 3 } });
+  if (p === '/api/validate-domain') {
+    const d = q.get('domain') || '';
+    return json(res, d.includes('..') ? { isValid: false, error: 'Domain has an empty label' } : { isValid: true, normalized: d });
+  }
+  if (p === '/api/upload' && req.method === 'POST') {
+    return json(res, { error: 'DNS verification failed for lab.example: record not found',
+      verifications: [{ domain: 'ok.example', success: true, dnssec: 'proven' }, { domain: 'lab.example', success: false, error: 'record not found' }] }, 400);
+  }
+  if (p === '/api/export') {
+    const chosen = exportSelection(q);
+    if (!chosen) return json(res, { error: 'Invalid filter' }, 400);
+    const format = q.get('format') || 'json';
+    const headers = {
+      'X-Release-Id': String(F.RELEASE_ID), 'X-Checkpoint-Id': '410', 'X-Tree-Size': '1150', 'X-Tree-Root': 'cd'.repeat(32),
+      'X-Export-Certificates': `${chosen.length} of ${F.RELEASE_CERTS.length}`
+    };
+    if (format === 'json') {
+      return json(res, {
+        manifest: { release_format: 4, certificates: F.RELEASE_CERTS, checkpoint: { id: 410 } },
+        release: { id: F.RELEASE_ID }, certificates: chosen, _meta: { excluded: F.RELEASE_EXCLUDED },
+        selection: { certificateCount: chosen.length, releaseCertificateCount: F.RELEASE_CERTS.length }
+      }, 200, headers);
+    }
+    const body = chosen.map(c => `# Subject: ${c.subject}\n# Fingerprint: ${c.fingerprint_sha256}\n# Trust: ${c.trust_purposes.join(', ')}\n${F.PEM}`).join('\n');
+    // contentHash covers the whole release
+    const full = F.RELEASE_CERTS.map(c => `# Subject: ${c.subject}\n# Fingerprint: ${c.fingerprint_sha256}\n# Trust: ${c.trust_purposes.join(', ')}\n${F.PEM}`).join('\n');
+    headers['X-Content-Hash'] = crypto.createHash('sha256').update(full).digest('hex');
+    res.writeHead(200, { 'Content-Type': 'application/x-pem-file', ...headers });
+    return res.end(body);
+  }
+  return json(res, { error: 'Not found' }, 404);
+}
+
+http.createServer((req, res) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  if (url.pathname.startsWith('/api/')) return api(req, res, url);
+  let file = decodeURIComponent(url.pathname);
+  if (file === '/') file = '/index.html';
+  const full = path.join(ROOT, path.normalize(file));
+  if (!full.startsWith(ROOT) || file.includes('/tests/') || file.includes('/node_modules/')) { res.writeHead(404); return res.end(); }
+  fs.readFile(full, (err, data) => {
+    if (err) { res.writeHead(404); return res.end('Not found'); }
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(full)] || 'application/octet-stream', ...headersFor(url.pathname) });
+    res.end(data);
+  });
+}).listen(PORT, () => console.log(`Test server on http://localhost:${PORT}`));

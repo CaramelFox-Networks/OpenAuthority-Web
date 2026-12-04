@@ -1,5 +1,5 @@
 <div class="card">
-  <div class="card-header"><h2 class="card-title">Enroll a root CA</h2><p class="card-description">Add a name-constrained certificate authority to the trust store.</p></div>
+  <div class="card-header"><h1 class="card-title">Enroll a root CA</h1><p class="card-description">Add a name-constrained certificate authority to the trust store.</p></div>
 
   <div class="callout">
     <div class="callout-title"><svg class="icon-sm" aria-hidden="true"><use href="#i-info"/></svg>Requirements</div>
@@ -14,7 +14,7 @@
 
   <ol class="enroll-steps">
     <li class="enroll-step">
-      <div class="enroll-step-head"><span class="enroll-step-num">1</span><h3>Choose your certificate</h3></div>
+      <div class="enroll-step-head"><span class="enroll-step-num">1</span><h2>Choose your certificate</h2></div>
       <form id="uploadForm">
         <label class="upload-zone" id="dropZone" for="certFile">
           <input type="file" id="certFile" class="sr-only" accept=".pem,.crt,.cer,.der">
@@ -26,14 +26,14 @@
     </li>
 
     <li class="enroll-step">
-      <div class="enroll-step-head"><span class="enroll-step-num">2</span><h3>Publish the DNS record</h3></div>
+      <div class="enroll-step-head"><span class="enroll-step-num">2</span><h2>Publish the DNS record</h2></div>
       <div id="dnsHelper">
         <p class="text-sm c-secondary">Choose a certificate above and its fingerprint is calculated here, in your browser. Nothing is uploaded until step 3.</p>
       </div>
     </li>
 
     <li class="enroll-step">
-      <div class="enroll-step-head"><span class="enroll-step-num">3</span><h3>Verify and enroll</h3></div>
+      <div class="enroll-step-head"><span class="enroll-step-num">3</span><h2>Verify and enroll</h2></div>
       <p class="text-sm c-secondary mb-1">OpenAuthority checks every permitted domain and IP range, then adds the CA as <strong>probationary</strong>. It becomes active after 7 days and 28 successful checks.</p>
       <div id="message" aria-live="polite"></div>
       <button type="submit" form="uploadForm" class="btn btn-primary" id="submitBtn" disabled>Verify &amp; Enroll CA</button>

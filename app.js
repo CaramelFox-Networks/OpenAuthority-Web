@@ -71,6 +71,10 @@ const passFailHtml = ok => ok
   ? '<span class="result result-pass">✓ Passed</span>'
   : '<span class="result result-fail">✗ Failed</span>';
 
+// A failure message with a "Try again" button; the click handler maps `key` to its loader
+const failHtml = (text, key) =>
+  `<div class="empty-state"><p>${esc(text)}</p>${key ? `<button type="button" class="btn btn-secondary btn-sm" data-retry="${esc(key)}">Try again</button>` : ''}</div>`;
+
 const copyBtnHtml = (value, label) =>
   `<button type="button" class="copy-btn" data-copy="${esc(value)}" aria-label="Copy ${esc(label)}">Copy</button>`;
 
@@ -160,7 +164,7 @@ function entryLinksHtml(l) {
 
 const evidenceCache = new Map(); // sha256 -> Promise<object|null>
 const caDnssecCache = new Map(); // CA id -> Promise<summary>
-let releaseDnssecPromise = null;  // Promise<{ releaseId, map: Map<caId, dnssec> }>
+let releaseInfoPromise = null;  // Promise<{ releaseId, map: Map<caId, dnssec> }>
 
 function fetchEvidence(hash) {
   if (!evidenceCache.has(hash)) {
@@ -172,9 +176,9 @@ function fetchEvidence(hash) {
   return evidenceCache.get(hash);
 }
 
-function releaseDnssec() {
-  if (!releaseDnssecPromise) {
-    releaseDnssecPromise = fetch('/api/export?format=json')
+function releaseInfo() {
+  if (!releaseInfoPromise) {
+    releaseInfoPromise = fetch('/api/export?format=json')
       .then(r => (r.ok ? r.json() : null))
       .then(d => {
         const map = new Map();       // CA id -> dnssec, since release format 3
@@ -197,7 +201,7 @@ function releaseDnssec() {
       })
       .catch(() => ({ loaded: false, releaseId: null, releaseFormat: 0, certs: [], map: new Map(), included: new Set(), excluded: new Map() }));
   }
-  return releaseDnssecPromise;
+  return releaseInfoPromise;
 }
 
 const DNSSEC_STATES = {
@@ -250,7 +254,7 @@ function caDnssec(caId, logs) {
   const key = String(num(caId));
   if (!logs && caDnssecCache.has(key)) return caDnssecCache.get(key);
   const p = (async () => {
-    const { releaseId, map } = await releaseDnssec();
+    const { releaseId, map } = await releaseInfo();
     const fromRelease = map.get(key);
     if (fromRelease && !logs) {
       const domains = (fromRelease.domains || []).map(d => ({ domain: d.domain, status: d.status }));
@@ -589,7 +593,7 @@ function loadPartial(name) {
       return true;
     })
     .catch(() => {
-      container.innerHTML = '<div class="empty-state"><p>Failed to load content.</p></div>';
+      container.innerHTML = failHtml('Failed to load this page.', `partial:${name}`);
       return false;
     })
     .finally(() => partialLoads.delete(name));
@@ -609,6 +613,7 @@ function initPartial(name) {
       loadCertificates();
       break;
     case 'audit':
+      initLogFilters();
       loadTreeHead();
       loadCheckpoints();
       loadAuditLog();
@@ -626,11 +631,13 @@ function initPartial(name) {
 // ============================================
 // #<tab> shows a tab; #ca/<id> shows the Trust Store with that CA's details open.
 
+// A tab may carry parameters after "?", e.g. #audit?ca=2&type=failures
 function parseHash() {
-  const hash = window.location.hash.slice(1);
+  const raw = window.location.hash.slice(1);
+  const [hash, query = ''] = raw.split('?');
   const ca = /^ca\/(\d+)$/.exec(hash);
-  if (ca) return { tab: 'certificates', caId: ca[1] };
-  return { tab: validTabs.includes(hash) ? hash : 'home', caId: null };
+  if (ca) return { tab: 'certificates', caId: ca[1], params: new URLSearchParams() };
+  return { tab: validTabs.includes(hash) ? hash : 'home', caId: null, params: new URLSearchParams(query) };
 }
 
 const getTabFromHash = () => parseHash().tab;
@@ -644,6 +651,7 @@ async function routeFromHash({ restoreScrollY = null } = {}) {
     showCertModal(caId);
   } else {
     await switchTab(tab, { restoreScrollY });
+    if (tab === 'audit' && loadedPartials.has('audit')) syncLogFilterFromHash();
   }
 }
 
@@ -669,7 +677,7 @@ async function switchTab(tabName, { restoreScrollY = null, keepHash = false } = 
   const targetHash = tabName === 'home' ? '' : tabName;
   const currentHash = window.location.hash.slice(1);
 
-  if (!keepHash && currentHash !== targetHash) {
+  if (!keepHash && currentHash.split('?')[0] !== targetHash) {
     // Use replaceState to avoid polluting history on programmatic switches
     const newUrl = tabName === 'home'
       ? window.location.pathname + window.location.search
@@ -817,6 +825,26 @@ document.addEventListener('click', e => {
     return;
   }
 
+  // "Try again" on a failed load
+  const retry = e.target.closest('[data-retry]');
+  if (retry) {
+    retryLoad(retry.dataset.retry);
+    return;
+  }
+
+  // Export: one-click widening when Strict selects nothing
+  const levelBtn = e.target.closest('[data-export-level]');
+  if (levelBtn) {
+    const radio = $(`#exportStrictness input[value="${cssToken(levelBtn.dataset.exportLevel)}"]`);
+    if (radio) {
+      radio.checked = true;
+      exportFilter.level = radio.value;
+      applyExportFilter();
+      radio.focus();
+    }
+    return;
+  }
+
   // Download the open certificate
   if (e.target.closest('#downloadPemBtn')) {
     downloadCurrentPem();
@@ -847,6 +875,25 @@ document.addEventListener('click', e => {
     return;
   }
 });
+
+function retryLoad(key) {
+  const [what, arg] = String(key).split(':');
+  const loaders = {
+    certs: loadCertificates,
+    treeHead: loadTreeHead,
+    checkpoints: loadCheckpoints,
+    audit: loadAuditLog,
+    release: loadReleaseInfo,
+    exportPreview: loadExportPreview,
+    detail: () => loadCertificateDetails(arg),
+    partial: () => {
+      if (!validTabs.includes(arg)) return;
+      partialCache.delete(arg);
+      loadPartial(arg);
+    }
+  };
+  loaders[what]?.();
+}
 
 // Start fetching a tab's content as soon as the user points at or focuses
 // its button, so it is usually ready by the time they click.
@@ -991,7 +1038,7 @@ function initUpload() {
     e.preventDefault();
     if (!fileInput.files[0]) return;
     submitBtn.disabled = true;
-    submitBtn.innerHTML = '<div class="spinner" style="margin-right:.5rem"></div>Verifying...';
+    submitBtn.innerHTML = '<div class="spinner"></div>Verifying...';
     msg.innerHTML = '';
 
     const fd = new FormData();
@@ -1276,7 +1323,7 @@ async function loadCertificates() {
     data = await fetchJSON('certs', '/api/certificates?' + params);
   } catch (e) {
     if (isAbort(e)) return; // a newer request replaced this one
-    list.innerHTML = '<div class="empty-state"><p>Failed to load certificates.</p></div>';
+    list.innerHTML = failHtml('Failed to load certificates.', 'certs');
     $('#certPagination').innerHTML = '';
     $('#certSummary').textContent = '';
     setBusy(list, false);
@@ -1297,7 +1344,7 @@ async function loadCertificates() {
   } else {
     list.innerHTML = certs.map(certItemHtml).join('');
     // DNSSEC badges arrive separately, from each CA's latest DNS check evidence
-    certs.forEach(c => Promise.all([caDnssec(c.id), releaseDnssec()]).then(([d, release]) => {
+    certs.forEach(c => Promise.all([caDnssec(c.id), releaseInfo()]).then(([d, release]) => {
       const slot = list.querySelector(`[data-release-slot="${num(c.id)}"]`);
       if (slot) slot.innerHTML = releaseBadges(c, d, release).join('');
     }).catch(() => {}));
@@ -1321,7 +1368,7 @@ async function loadTreeHead() {
     h = await fetchJSON('treeHead', '/api/transparency/tree-head');
   } catch (e) {
     if (isAbort(e)) return;
-    box.innerHTML = `<div class="empty-state"><p>${e.status === 404 ? 'No checkpoint has been published yet.' : 'Failed to load the tree head.'}</p></div>`;
+    box.innerHTML = e.status === 404 ? failHtml('No checkpoint has been published yet.') : failHtml('Failed to load the tree head.', 'treeHead');
     return;
   }
   const current = num(h.currentTreeSize ?? h.treeSize);
@@ -1373,7 +1420,7 @@ async function loadCheckpoints() {
     data = await fetchJSON('checkpoints', `/api/transparency/checkpoints?page=${num(checkpointPage)}&limit=5`);
   } catch (e) {
     if (isAbort(e)) return;
-    list.innerHTML = '<div class="empty-state"><p>Failed to load checkpoints.</p></div>';
+    list.innerHTML = failHtml('Failed to load checkpoints.', 'checkpoints');
     setBusy(list, false);
     return;
   }
@@ -1391,23 +1438,33 @@ async function loadAuditLog() {
   if (!log) return;
 
   setBusy(log, true, 'Loading log entries...');
+  // Event-type filters work on a window of 100 entries; the API filters by CA itself
+  const filtering = logFilter.type !== 'all';
 
   let data;
   try {
-    data = await fetchJSON('audit', `/api/audit?page=${num(auditPage)}&limit=10`);
+    data = await fetchJSON('audit', `/api/audit?page=${num(auditPage)}&limit=${filtering ? 100 : 10}${logFilter.ca ? `&ca_id=${num(logFilter.ca)}` : ''}`);
   } catch (e) {
     if (isAbort(e)) return;
-    log.innerHTML = '<div class="empty-state"><p>Failed to load the log.</p></div>';
+    log.innerHTML = failHtml('Failed to load the log.', 'audit');
     $('#auditPagination').innerHTML = '';
     setBusy(log, false);
     return;
   }
 
   auditTotalPages = num(data.pagination?.totalPages) || 1;
-  const logs = data.logs || [];
+  const all = data.logs || [];
+  const logs = all.filter(LOG_TYPES[logFilter.type]?.match || (() => true));
+  const total = num(data.pagination?.total);
+  const note = $('#logFilterNote');
+  if (note) {
+    note.textContent = filtering && all.length
+      ? `${logs.length} matching ${logs.length === 1 ? 'entry' : 'entries'} among entries ${fmtRange(auditPage, 100, all.length)} of ${total.toLocaleString()}, newest first`
+      : (logFilter.ca ? `${total.toLocaleString()} entries for this CA` : '');
+  }
 
   if (!logs.length) {
-    log.innerHTML = '<div class="empty-state"><p>No log entries yet.</p></div>';
+    log.innerHTML = failHtml(all.length ? 'No entries on this page match the filter. Try the next page.' : 'No log entries yet.');
     $('#auditPagination').innerHTML = '';
   } else {
     log.innerHTML = '<div class="table-wrapper"><table class="audit-table stack-table"><thead><tr><th>Time</th><th>Event</th><th>CA</th><th>Target</th><th>Result</th><th>Log</th></tr></thead><tbody>' +
@@ -1487,6 +1544,63 @@ async function verifyAuditLog() {
   }
 }
 
+// ---- Log filters ----
+
+const LOG_TYPES = {
+  all: { label: 'All entries' },
+  checks: { label: 'DNS and RDAP checks', match: l => eventInfo(l.check_type).check },
+  failures: { label: 'Failed checks', match: l => eventInfo(l.check_type).check && !l.success },
+  events: { label: 'Status changes', match: l => !eventInfo(l.check_type).check }
+};
+let logFilter = { ca: '', type: 'all' };
+
+const fmtRange = (page, size, count) => `${((page - 1) * size + 1).toLocaleString()}–${((page - 1) * size + count).toLocaleString()}`;
+
+function logFilterFromHash() {
+  const { params } = parseHash();
+  const ca = /^\d+$/.test(params.get('ca') || '') ? params.get('ca') : '';
+  const type = LOG_TYPES[params.get('type')] ? params.get('type') : 'all';
+  return { ca, type };
+}
+
+async function initLogFilters() {
+  const caSel = $('#logCa');
+  const typeSel = $('#logType');
+  if (!caSel || !typeSel) return;
+  logFilter = logFilterFromHash();
+  typeSel.value = logFilter.type;
+  const onChange = () => {
+    logFilter = { ca: caSel.value, type: typeSel.value };
+    const params = new URLSearchParams();
+    if (logFilter.ca) params.set('ca', logFilter.ca);
+    if (logFilter.type !== 'all') params.set('type', logFilter.type);
+    history.replaceState({ ...history.state, tab: 'audit' }, '', '#audit' + (params.toString() ? `?${params}` : ''));
+    auditPage = 1;
+    loadAuditLog();
+  };
+  caSel.addEventListener('change', onChange);
+  typeSel.addEventListener('change', onChange);
+
+  const cas = await exportCaInfo();
+  const options = [...cas.values()]
+    .sort((a, b) => extractCN(a.subject).localeCompare(extractCN(b.subject)))
+    .map(c => `<option value="${num(c.id)}">${esc(extractCN(c.subject))}</option>`);
+  // A CA no longer listed (e.g. revoked) can still be filtered from a shared link
+  if (logFilter.ca && !cas.has(logFilter.ca)) options.push(`<option value="${num(logFilter.ca)}">CA #${num(logFilter.ca)}</option>`);
+  caSel.innerHTML = '<option value="">All CAs</option>' + options.join('');
+  caSel.value = logFilter.ca;
+}
+
+function syncLogFilterFromHash() {
+  const next = logFilterFromHash();
+  if (next.ca === logFilter.ca && next.type === logFilter.type) return;
+  logFilter = next;
+  if ($('#logCa')) $('#logCa').value = next.ca;
+  if ($('#logType')) $('#logType').value = next.type;
+  auditPage = 1;
+  loadAuditLog();
+}
+
 // ============================================
 // EXPORT: CURRENT RELEASE
 // ============================================
@@ -1518,7 +1632,7 @@ async function loadReleaseInfo() {
     const treeSize = res.headers.get('X-Tree-Size');
     // The signed manifest's contentHash, also sent as a header: check the download against it
     const contentHash = (res.headers.get('X-Content-Hash') || '').toLowerCase();
-    const releaseFormat = (await releaseDnssec()).releaseFormat;
+    const releaseFormat = (await releaseInfo()).releaseFormat;
     const hashNote = !contentHash
       ? 'Compare with <code>contentHash</code> in the signed release.'
       : contentHash === digest
@@ -1539,7 +1653,7 @@ async function loadReleaseInfo() {
       </div>`;
   } catch (e) {
     if (isAbort(e)) return;
-    box.innerHTML = '<p class="text-sm c-secondary">Could not load the current release.</p>';
+    box.innerHTML = failHtml('Could not load the current release.', 'release');
   }
 }
 
@@ -1643,7 +1757,7 @@ async function loadExportPreview() {
   try {
     const [res, release, infos] = await Promise.all([
       fetch(`/api/export?format=pem&${exportQuery(f)}`, { signal: ctrl.signal }),
-      releaseDnssec(),
+      releaseInfo(),
       exportCaInfo()
     ]);
     if (!res.ok) {
@@ -1674,12 +1788,12 @@ async function loadExportPreview() {
     box.innerHTML = `
       <div class="preview-head"><strong>${fmtNum(count)} of ${fmtNum(Number.isFinite(total) ? total : release.certs.length)}</strong> CAs in release${release.releaseId ? ` #${esc(release.releaseId)}` : ''} are included</div>
       ${rows ? `<ul class="check-list">${rows}</ul>` : ''}
-      ${empty ? `<div class="message message-error mt-1"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><div>No CA in the current release meets this choice, so every download would be an empty trust store. ${f.level !== 'relaxed' ? 'Choose <strong>Relaxed</strong> to include CAs that can sign for any IP address.' : ''}${f.email ? ' Or turn off the email-only option.' : ''}</div></div>` : ''}`;
+      ${empty ? `<div class="message message-error mt-1"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><div>No CA in the current release meets this choice, so every download would be an empty trust store. ${f.level !== 'relaxed' ? 'Relaxed includes CAs that can sign for any IP address. <div class="message-actions"><button type="button" class="btn btn-secondary" data-export-level="relaxed">Switch to Relaxed</button></div>' : ''}${f.email ? ' Or turn off the email-only option.' : ''}</div></div>` : ''}`;
     setDownloadsEnabled(!empty);
     setBusy(box, false);
   } catch (e) {
     if (isAbort(e)) return;
-    box.innerHTML = '<p class="text-sm c-secondary">Could not check which CAs this choice includes.</p>';
+    box.innerHTML = failHtml('Could not check which CAs this choice includes.', 'exportPreview');
     setDownloadsEnabled(true);
     setBusy(box, false);
   }
@@ -1743,7 +1857,7 @@ function renderPagination(id, current, total, onChange) {
 let modalReturnFocus = null;
 let currentCert = null;
 
-const isModalOpen = () => $('#certModal')?.style.display !== 'none';
+const isModalOpen = () => $('#certModal')?.style.display === 'flex';
 
 // User opened a CA from the list: give it its own history entry (#ca/<id>)
 function openCertModal(id) {
@@ -1852,7 +1966,7 @@ async function loadCertificateDetails(id) {
     c = await fetchJSON('certDetail', `/api/certificate/${encodeURIComponent(id)}`);
   } catch (e) {
     if (isAbort(e)) return;
-    content.innerHTML = errorHtml(e.status === 404 ? 'This certificate was not found.' : `Failed to load certificate: ${e.message}`);
+    content.innerHTML = e.status === 404 ? errorHtml('This certificate was not found.') : failHtml(`Failed to load certificate: ${e.message}`, `detail:${num(id)}`);
     return;
   }
 
@@ -1885,8 +1999,8 @@ async function loadCertificateDetails(id) {
     ${c.status === 'probationary' ? `
       <div class="eligibility-box${dProg >= 100 && vProg >= 100 ? ' eligible' : ''}">
         <div class="eligibility-title">${dProg >= 100 && vProg >= 100 ? '✓ Ready for promotion' : 'Promotion progress'}</div>
-        <div class="progress-row"><span>Time</span><div class="progress-bar"><div class="progress-fill" style="width:${dProg}%"></div></div><span>${Math.min(days, PROBATION_DAYS)}/${PROBATION_DAYS} days</span></div>
-        <div class="progress-row"><span>Checks</span><div class="progress-bar"><div class="progress-fill" style="width:${vProg}%"></div></div><span>${Math.min(checks, PROBATION_CHECKS)}/${PROBATION_CHECKS} passed</span></div>
+        <div class="progress-row"><span>Time</span><div class="progress-bar"><div class="progress-fill" data-width="${dProg}"></div></div><span>${Math.min(days, PROBATION_DAYS)}/${PROBATION_DAYS} days</span></div>
+        <div class="progress-row"><span>Checks</span><div class="progress-bar"><div class="progress-fill" data-width="${vProg}"></div></div><span>${Math.min(checks, PROBATION_CHECKS)}/${PROBATION_CHECKS} passed</span></div>
       </div>
     ` : ''}
     <div class="cert-constraints mb-15">
@@ -1924,6 +2038,9 @@ async function loadCertificateDetails(id) {
       <div id="certAuditPagination" class="audit-pagination"></div>
     </div>`;
 
+  // Widths are set through the CSSOM: a style attribute would need 'unsafe-inline' in the CSP
+  content.querySelectorAll('.progress-fill[data-width]').forEach(el => { el.style.width = `${num(el.dataset.width)}%`; });
+
   // The detail response already carries the full history
   auditPagination.logs = log;
   auditPagination.currentPage = 1;
@@ -1933,7 +2050,7 @@ async function loadCertificateDetails(id) {
     if (currentCert !== c) return; // the dialog moved on
     $('#dnssecInfo').innerHTML = dnssecSectionHtml(s);
     $('#dnssecTitleBadge').innerHTML = dnssecBadgeHtml(s);
-    releaseDnssec().then(release => {
+    releaseInfo().then(release => {
       if (currentCert !== c) return;
       $('#dialogReleaseBadges').innerHTML = releaseBadges(c, s, release).join('');
     });
@@ -2008,7 +2125,27 @@ function renderAuditPagination() {
 // INITIALIZATION
 // ============================================
 
+// Relative times ("5 min ago") are re-rendered every minute while the page is visible
+function refreshRelativeTimes() {
+  if (document.hidden) return;
+  $$('time[datetime]').forEach(t => {
+    const text = relTime(t.getAttribute('datetime'));
+    if (text && t.textContent !== text) t.textContent = text;
+  });
+}
+
+function setCopyrightYears() {
+  const el = $('#copyrightYears');
+  if (!el) return;
+  const since = num(el.dataset.since);
+  const year = new Date().getFullYear();
+  el.textContent = since && year > since ? `${since}–${year}` : String(since || year);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  setCopyrightYears();
+  setInterval(refreshRelativeTimes, 60000);
+  document.addEventListener('visibilitychange', refreshRelativeTimes);
   initRouter();
 
   // Warm the cache for the other tabs and fetch live numbers once the page is idle

@@ -8,11 +8,26 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f7f7f5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0a0c0d" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://openauthority.dev/">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="OpenAuthority">
+  <meta property="og:title" content="OpenAuthority: least-privilege trust for certificate authorities">
+  <meta property="og:description" content="An experimental trust store where every CA is limited to verified domains, continuously re-checked through DNS, and recorded in a public transparency log.">
+  <meta property="og:url" content="https://openauthority.dev/">
+  <meta property="og:image" content="https://openauthority.dev/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="OpenAuthority: least-privilege trust for certificate authorities.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <!-- SVG Sprite -->
-  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
     <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
@@ -59,6 +74,18 @@
     </div>
   </header>
 
+  <noscript>
+    <div class="noscript">
+      <strong>This site needs JavaScript for its pages.</strong> The trust store is still available directly:
+      <a href="/api/export?format=p11-kit&amp;ip_scope=any">p11-kit</a>,
+      <a href="/api/export?format=openssl&amp;ip_scope=any">OpenSSL</a>,
+      <a href="/api/export?format=pem&amp;ip_scope=any">PEM bundle</a>,
+      <a href="/api/export?format=json&amp;ip_scope=any">signed release (JSON)</a>,
+      <a href="/api/transparency/tree-head">transparency tree head</a> and
+      <a href="/api/audit/export?format=json">full log</a>.
+    </div>
+  </noscript>
+
   <main class="container">
     <!-- HOME -->
     <div id="home" class="tab-content active">
@@ -75,7 +102,7 @@
         </div>
         <figure class="hero-spec" aria-label="Example: a name-constrained root CA and its DNS verification record">
           <figcaption class="spec-head"><span class="spec-dots" aria-hidden="true"><span></span><span></span><span></span></span>example-enrollment</figcaption>
-<pre class="spec-body"><span class="tok-c"># 1 · Root CA, scoped to your namespace</span>
+<pre tabindex="0" class="spec-body"><span class="tok-c"># 1 · Root CA, scoped to your namespace</span>
 X509v3 Basic Constraints: <span class="tok-k">critical</span>
     CA:TRUE
 X509v3 Name Constraints: <span class="tok-k">critical</span>
@@ -144,10 +171,10 @@ every 24h <span class="tok-v">● active</span></pre>
       <section class="section">
         <div class="section-header"><p class="section-label">§ 03 — Process</p><h2>How OpenAuthority works</h2><p>An experimental constrained-trust workflow combining DNS-based eligibility verification with mandatory issuance boundaries.</p></div>
         <ol class="steps">
-          <li class="step"><div class="step-number">Step 01</div><div class="step-content"><h4>Create your root CA with name constraints</h4><p>Generate a root CA certificate with a <strong>critical</strong> Name Constraints extension, limiting which domains (and IP ranges) it can sign for. This is mandatory.</p></div></li>
-          <li class="step"><div class="step-number">Step 02</div><div class="step-content"><h4>Prove domain ownership via DNS</h4><p>Publish a TXT record containing your CA's SHA-512 fingerprint at <code>_openauthority.yourdomain.com</code>. Two independent public resolvers must both see it.</p></div></li>
-          <li class="step"><div class="step-number">Step 03</div><div class="step-content"><h4>Pass the 7-day probationary period</h4><p>Your CA is checked every 6 hours and needs 7 days and 28 successful checks to become active.</p></div></li>
-          <li class="step"><div class="step-number">Step 04</div><div class="step-content"><h4>Join the trust store</h4><p>Active CAs are re-checked daily and included in each signed trust store release for anyone to download and verify.</p></div></li>
+          <li class="step"><div class="step-number">Step 01</div><div class="step-content"><h3>Create your root CA with name constraints</h3><p>Generate a root CA certificate with a <strong>critical</strong> Name Constraints extension, limiting which domains (and IP ranges) it can sign for. This is mandatory.</p></div></li>
+          <li class="step"><div class="step-number">Step 02</div><div class="step-content"><h3>Prove domain ownership via DNS</h3><p>Publish a TXT record containing your CA's SHA-512 fingerprint at <code>_openauthority.yourdomain.com</code>. Two independent public resolvers must both see it.</p></div></li>
+          <li class="step"><div class="step-number">Step 03</div><div class="step-content"><h3>Pass the 7-day probationary period</h3><p>Your CA is checked every 6 hours and needs 7 days and 28 successful checks to become active.</p></div></li>
+          <li class="step"><div class="step-number">Step 04</div><div class="step-content"><h3>Join the trust store</h3><p>Active CAs are re-checked daily and included in each signed trust store release for anyone to download and verify.</p></div></li>
         </ol>
       </section>
 
@@ -210,14 +237,14 @@ every 24h <span class="tok-v">● active</span></pre>
     </div>
     <div class="footer-meta">
       <div class="footer-meta-inner">
-        <span>© 2026 CaramelFox Networks LLC</span>
+        <span>© <span id="copyrightYears" data-since="2026">2026</span> CaramelFox Networks LLC</span>
         <span>We don't collect personal data.</span>
       </div>
     </div>
   </footer>
 
   <!-- Certificate Detail Modal -->
-  <div id="certModal" class="modal-overlay" style="display:none;">
+  <div id="certModal" class="modal-overlay">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalCertName">
       <div class="modal-header">
         <h2 class="modal-title" id="modalCertName">Certificate Details</h2>
