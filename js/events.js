@@ -10,7 +10,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { certSearch, findCertificate, loadCertificates, scheduleCertSearch, searchCertificates } from './certificates.js';
+import { findCertificate, loadCertificates, scheduleCertSearch, searchCertificates } from './certificates.js';
 import { closeCertModal, downloadCurrentPem, isModalOpen, loadCertificateDetails, openCertModal, trapModalFocus } from './dialog.js';
 import { checkDnsRecord, renderDnsRecord } from './enroll.js';
 import { applyExportFilter, exportFilter, loadExportPreview, loadReleaseInfo } from './export.js';

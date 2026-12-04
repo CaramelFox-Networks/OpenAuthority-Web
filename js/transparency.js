@@ -11,7 +11,6 @@
  */
 
 import { fetchJSON, isAbort, setBusy } from './api.js';
-import { auditPagination } from './dialog.js';
 import { exportCaInfo } from './export.js';
 import { entryLinksHtml, entryTargetHtml, eventInfo, eventLabelHtml, eventResultHtml } from './log.js';
 import { renderPagination } from './pagination.js';
