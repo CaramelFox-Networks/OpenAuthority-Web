@@ -1,0 +1,126 @@
+/*
+ * OpenAuthority: Trust Store list and search
+ * Copyright (C) 2026 CaramelFox Networks LLC
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+import { controllers, fetchJSON, isAbort, setBusy } from './api.js';
+import { healthBadges, keyLabel, releaseBadges, sigHash } from './badges.js';
+import { caDnssec, releaseInfo } from './dnssec.js';
+import { renderPagination } from './pagination.js';
+import { loadedPartials } from './router.js';
+import { $, PROBATION_CHECKS, constraintTagsHtml, cssToken, esc, extractCN, failHtml, fmtDate, num, timeHtml } from './util.js';
+// ============================================
+// CERTIFICATES
+// ============================================
+
+export let certPage = 1, certTotalPages = 1, certSearch = '';
+export let searchTimer;
+
+export function scheduleCertSearch() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(searchCertificates, 300);
+}
+
+// Show one certificate in the Trust Store (e.g. after a duplicate upload)
+export function findCertificate(fingerprint) {
+  certSearch = fingerprint;
+  certPage = 1;
+  if (loadedPartials.has('certificates')) {
+    $('#certSearch').value = certSearch;
+    loadCertificates();
+  }
+}
+
+export function searchCertificates() {
+  clearTimeout(searchTimer);
+  const value = $('#certSearch')?.value.trim() || '';
+  if (value === certSearch && controllers.certs) return; // same search already running
+  certSearch = value;
+  certPage = 1;
+  loadCertificates();
+}
+
+export function probationProgress(c) {
+  const checks = num(c.successful_verification_count);
+  return `Probationary · ${Math.min(checks, PROBATION_CHECKS)}/${PROBATION_CHECKS} checks`;
+}
+
+export function certItemHtml(c) {
+  const statusDisplay = c.status === 'probationary' ? probationProgress(c)
+    : c.status === 'active' ? 'Active' : c.status;
+
+  return `<a class="cert-item" href="#ca/${num(c.id)}" data-id="${num(c.id)}">
+    <div class="cert-header">
+      <div>
+        <div class="cert-name">${esc(extractCN(c.subject))}</div>
+        <div class="cert-subject">${esc(c.subject)}</div>
+      </div>
+      <span class="cert-badges"><span class="badge-slot" data-release-slot="${num(c.id)}"></span>${healthBadges(c).join('')}<span class="status-badge status-${cssToken(c.status)}">${esc(statusDisplay)}</span></span>
+    </div>
+    <div class="cert-meta">
+      <div class="cert-meta-item"><svg class="icon-sm" aria-hidden="true"><use href="#i-cal"/></svg>Valid ${fmtDate(c.not_before)} – ${fmtDate(c.not_after)}</div>
+      <div class="cert-meta-item"><svg class="icon-sm" aria-hidden="true"><use href="#i-refresh"/></svg>Last checked ${timeHtml(c.last_check_at)}</div>
+      <div class="cert-meta-item"><svg class="icon-sm" aria-hidden="true"><use href="#i-clock"/></svg>Enrolled ${fmtDate(c.created_at)}</div>
+      ${c.key ? `<div class="cert-meta-item"><svg class="icon-sm" aria-hidden="true"><use href="#i-lock"/></svg>${esc(keyLabel(c.key))}${sigHash(c.key) ? ` · ${esc(sigHash(c.key))}` : ''}</div>` : ''}
+    </div>
+    <div class="cert-constraints">
+      <div class="cert-constraints-label">Name Constraints</div>
+      <div class="constraint-tags">${constraintTagsHtml(c)}</div>
+    </div>
+    <div class="fingerprint"><strong>SHA-256</strong> ${esc(c.fingerprint_sha256)}</div>
+  </a>`;
+}
+
+export async function loadCertificates() {
+  const list = $('#certList');
+  if (!list) return;
+
+  setBusy(list, true, 'Loading certificates...');
+
+  const params = new URLSearchParams({ page: certPage, limit: 10 });
+  if (certSearch) params.append('search', certSearch);
+
+  let data;
+  try {
+    data = await fetchJSON('certs', '/api/certificates?' + params);
+  } catch (e) {
+    if (isAbort(e)) return; // a newer request replaced this one
+    list.innerHTML = failHtml('Failed to load certificates.', 'certs');
+    $('#certPagination').innerHTML = '';
+    $('#certSummary').textContent = '';
+    setBusy(list, false);
+    return;
+  }
+
+  certTotalPages = num(data.pagination?.totalPages) || 1;
+  const total = num(data.pagination?.total);
+  const certs = data.certificates || [];
+
+  $('#certSummary').textContent = certSearch
+    ? `${total.toLocaleString()} match${total === 1 ? '' : 'es'} for “${certSearch}”`
+    : `${total.toLocaleString()} certificate ${total === 1 ? 'authority' : 'authorities'} enrolled`;
+
+  if (!certs.length) {
+    list.innerHTML = '<div class="empty-state"><p>No certificates found.</p></div>';
+    $('#certPagination').innerHTML = '';
+  } else {
+    list.innerHTML = certs.map(certItemHtml).join('');
+    // DNSSEC badges arrive separately, from each CA's latest DNS check evidence
+    certs.forEach(c => Promise.all([caDnssec(c.id), releaseInfo()]).then(([d, release]) => {
+      const slot = list.querySelector(`[data-release-slot="${num(c.id)}"]`);
+      if (slot) slot.innerHTML = releaseBadges(c, d, release).join('');
+    }).catch(() => {}));
+    renderPagination('certPagination', certPage, certTotalPages, p => {
+      certPage = p;
+      loadCertificates();
+    });
+  }
+  setBusy(list, false);
+}
