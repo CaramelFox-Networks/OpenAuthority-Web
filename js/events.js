@@ -16,7 +16,8 @@ import { checkDnsRecord, renderDnsRecord } from './enroll.js';
 import { toggleFaqItem } from './faq.js';
 import { cycleTheme } from './theme.js';
 import { applyExportFilter, exportFilter, loadExportPreview, loadReleaseInfo } from './export.js';
-import { loadPartial, navigateTo, partialCache, prefetchPartial, setNavOpen, validTabs } from './router.js';
+import { loadEvidenceFromHash } from './evidence.js';
+import { loadPartial, navigateTo, partialCache, prefetchPartial, routedInApp, setNavOpen, validTabs } from './router.js';
 import { loadAuditLog, loadCheckpoints, loadHealth, loadTreeHead, verifyAuditLog } from './transparency.js';
 import { $, $$, cssToken } from './util.js';
 // ============================================
@@ -103,6 +104,13 @@ document.addEventListener('click', e => {
     return;
   }
 
+  // Evidence: Back returns to wherever the visitor came from in the site
+  if (e.target.closest('#evidenceBack') && isPlainClick(e) && routedInApp) {
+    e.preventDefault();
+    history.back();
+    return;
+  }
+
   // "Try again" on a failed load
   const retry = e.target.closest('[data-retry]');
   if (retry) {
@@ -164,6 +172,7 @@ export function retryLoad(key) {
     release: loadReleaseInfo,
     exportPreview: loadExportPreview,
     health: loadHealth,
+    evidence: () => loadEvidenceFromHash({ force: true }),
     detail: () => loadCertificateDetails(arg),
     partial: () => {
       if (!validTabs.includes(arg)) return;

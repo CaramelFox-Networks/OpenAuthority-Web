@@ -13,6 +13,7 @@
 import { certSearch, initCertControls, loadCertificates, syncCertViewFromHash } from './certificates.js';
 import { hideCertModal, showCertModal } from './dialog.js';
 import { initUpload } from './enroll.js';
+import { loadEvidenceFromHash } from './evidence.js';
 import { openFaqFromHash } from './faq.js';
 import { initExportFilter, loadReleaseInfo } from './export.js';
 import { initConsistencyForm, initLogFilters, initWatchForm, loadAuditLog, loadCheckpoints, loadHealth, loadNoteKey, loadTreeHead, syncLogFilterFromHash } from './transparency.js';
@@ -23,6 +24,9 @@ import { $, $$, failHtml, spinnerHtml } from './util.js';
 
 export const loadedPartials = new Set(['home']);
 
+// True once the visitor has moved within the site, so Back links can use history
+export let routedInApp = false;
+
 // Tab titles for SEO/UX
 export const tabTitles = {
   home: 'OpenAuthority',
@@ -32,11 +36,15 @@ export const tabTitles = {
   export: 'Export | OpenAuthority',
   faq: 'FAQ | OpenAuthority',
   developers: 'API | OpenAuthority',
-  about: 'About | OpenAuthority'
+  about: 'About | OpenAuthority',
+  evidence: 'Evidence | OpenAuthority'
 };
 
 // Valid tabs for routing
-export const validTabs = ['home', 'upload', 'certificates', 'audit', 'export', 'faq', 'developers', 'about'];
+export const validTabs = ['home', 'upload', 'certificates', 'audit', 'export', 'faq', 'developers', 'about', 'evidence'];
+
+// Views that are not in the navigation, and the tab highlighted while they show
+const navParent = { evidence: 'audit' };
 
 // Platform detection
 export function detectPlatform() {
@@ -174,6 +182,9 @@ export function initPartial(name) {
     case 'faq':
       openFaqFromHash();
       break;
+    case 'evidence':
+      loadEvidenceFromHash();
+      break;
     case 'export':
       highlightRecommendedDownload();
       loadReleaseInfo();
@@ -193,6 +204,10 @@ export function parseHash() {
   const [hash, query = ''] = raw.split('?');
   const ca = /^ca\/(\d+)$/.exec(hash);
   if (ca) return { tab: 'certificates', caId: ca[1], params: new URLSearchParams() };
+  const ev = /^evidence\/([0-9a-f]{64})$/i.exec(hash);
+  if (ev || hash === 'evidence' || hash.startsWith('evidence/')) {
+    return { tab: 'evidence', caId: null, evidence: ev ? ev[1].toLowerCase() : null, params: new URLSearchParams() };
+  }
   return { tab: validTabs.includes(hash) ? hash : 'home', caId: null, params: new URLSearchParams(query) };
 }
 
@@ -205,6 +220,9 @@ export async function routeFromHash({ restoreScrollY = null } = {}) {
       await switchTab('certificates', { keepHash: true, restoreScrollY });
     }
     showCertModal(caId);
+  } else if (tab === 'evidence') {
+    await switchTab('evidence', { keepHash: true, restoreScrollY });
+    if (loadedPartials.has('evidence')) loadEvidenceFromHash();
   } else {
     await switchTab(tab, { restoreScrollY });
     if (tab === 'audit' && loadedPartials.has('audit')) syncLogFilterFromHash();
@@ -219,6 +237,7 @@ export function initRouter() {
   // (when the page is still too short), so it is done by hand instead.
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   window.addEventListener('hashchange', () => {
+    routedInApp = true;
     routeFromHash({ restoreScrollY: history.state?.scrollY ?? 0 });
   });
   routeFromHash();
@@ -259,7 +278,7 @@ export async function switchTab(tabName, { restoreScrollY = null, keepHash = fal
   });
   $$('.tab-content').forEach(c => c.classList.remove('active'));
 
-  const activeTab = $(`.tab[data-tab="${tabName}"]`);
+  const activeTab = $(`.tab[data-tab="${navParent[tabName] || tabName}"]`);
   activeTab?.classList.add('active');
   activeTab?.setAttribute('aria-current', 'page');
 

@@ -67,7 +67,7 @@ export function entryTargetHtml(l) {
 export function entryLinksHtml(l) {
   const links = [];
   const ev = evidenceHash(l.details);
-  if (ev) links.push(`<a href="/api/v2/evidence/${ev}" target="_blank" rel="noopener" title="Raw DNS/RDAP response, SHA-256 ${ev}">Evidence</a>`);
+  if (ev) links.push(`<a href="#evidence/${ev}" title="What the resolvers or registry returned, SHA-256 ${ev}">Evidence</a>`);
   if (l.id !== undefined && l.id !== null) {
     const pos = l.tree_position !== undefined && l.tree_position !== null ? `#${num(l.tree_position)}` : 'Proof';
     links.push(`<a href="/api/v2/transparency/proof/${num(l.id)}" target="_blank" rel="noopener" title="Inclusion proof for this log entry">${pos}</a>`);
