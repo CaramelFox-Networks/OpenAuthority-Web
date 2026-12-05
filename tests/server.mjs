@@ -97,6 +97,11 @@ function api(req, res, url) {
     return json(res, { logs: logs.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: logs.length, totalPages: Math.max(1, Math.ceil(logs.length / limit)) } });
   }
   if ((m = /^\/api\/evidence\/([0-9a-f]{64})$/.exec(p))) {
+    const file = path.join(ROOT, 'tests', 'evidence', `${m[1]}.json`);
+    if (fs.existsSync(file)) {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=31536000, immutable' });
+      return res.end(fs.readFileSync(file));
+    }
     return F.EVIDENCE_DOCS[m[1]] ? json(res, F.EVIDENCE_DOCS[m[1]]) : json(res, { error: 'Evidence not found' }, 404);
   }
   if (p === '/api/transparency/tree-head') return json(res, F.TREE_HEAD);

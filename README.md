@@ -18,6 +18,7 @@ All calls go to the stable, documented API at `/api/v2` (OpenAPI document at `/a
 | Enroll CA | Upload a CA; fingerprint and DNS TXT record computed in the browser; optional DNS check against two public resolvers; a full pre-check of every upload check, with fixes; re-enrollment of reissued certificates | `precheck`, `upload`, `validate-domain`, Cloudflare and Google DNS-over-HTTPS |
 | Trust Store | Every active and probationary CA with badges, a status filter and sorting (`#certificates?status=&sort=`); a dialog per CA (`#ca/<id>`) with re-enrollment history and domain feeds | `certificates`, `certificate/<id>`, `evidence/<sha256>`, `audit-log?ca_id=` |
 | Transparency | Service status of the scheduled jobs; signed tree head; checkpoints with Rekor, RFC 3161, signed notes and consistency proofs; a consistency-proof tool; the tlog mirror; domain feeds; log entries filterable by CA and type (`#audit?ca=&type=`) | `health`, `transparency/*`, `public-key`, `audit-log`, `feeds/*` |
+| Evidence | `#evidence/<sha256>`: a readable view of the DNS or RDAP evidence behind a check. The SHA-256 is checked in the browser, DNS answers and the DNSSEC chain are decoded from the recorded wire bytes (`js/dnswire.js`), and the raw JSON is one click away | `evidence/<sha256>` |
 | Export | The current signed release; how strict the export is; downloads in every format; the trust store feed | `export?format=…&ip_scope=…&dnssec=…&purpose=…` |
 | API | The v2 API for developers: OpenAPI, schemas, rate limits, examples | none |
 | FAQ, About | How it works, badges, IP policy, trust purposes, re-enrollment, feeds; answers link as `#faq?q=<id>` | none |
@@ -63,7 +64,8 @@ npm start            # http://localhost:4173 with a mock API (tests/server.mjs)
 
 The mock API follows the response shapes in the OpenAuthority source and serves the headers from `_headers`, so the
 Content-Security-Policy is enforced locally too. Its data (`tests/fixtures.mjs`) covers every badge and includes
-hostile strings to prove escaping.
+hostile strings to prove escaping. `tests/evidence/` holds evidence documents byte for byte (named by their
+SHA-256), two of them saved from the live API.
 
 To try the site against the live API instead, serve the repository with any static server that forwards `/api/*`
 to `https://openauthority.dev`.
@@ -75,7 +77,7 @@ npx playwright install chromium   # once
 npm test
 ```
 
-The suite (`tests/site.spec.mjs`, `tests/features.spec.mjs`, `tests/contract.spec.mjs`) checks every view at 320, 375 and 1280 px for errors, CSP violations and sideways
+The suite (`tests/site.spec.mjs`, `tests/features.spec.mjs`, `tests/evidence.spec.mjs`, `tests/contract.spec.mjs`) checks every view at 320, 375 and 1280 px for errors, CSP violations and sideways
 scrolling, and runs axe for WCAG 2 A/AA in light and dark mode. It also covers routing and the certificate dialog,
 badges, log filters, retry after a failed load, live relative times, the export controls, the Enroll fingerprint and
 DNS check, and the no-JavaScript fallback. GitHub Actions runs it on every pull request

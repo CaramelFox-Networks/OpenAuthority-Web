@@ -1,0 +1,33 @@
+{
+  "type": "openauthority-rdap-evidence",
+  "version": 1,
+  "range": "192.0.2.0/24",
+  "expected_hash": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+  "captured_at": "2026-11-30T12:00:00Z",
+  "success": true,
+  "rdap_server": "https://rdap.example.net/",
+  "network": {
+    "handle": "NET-192-0-2-0-1",
+    "start": "192.0.2.0",
+    "end": "192.0.2.255"
+  },
+  "response": {
+    "objectClassName": "ip network",
+    "handle": "NET-192-0-2-0-1",
+    "name": "<img src=x onerror=window.__xss=1>",
+    "remarks": [
+      {
+        "title": "OpenAuthority",
+        "description": [
+          "openauthority-ca-sha512=abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"
+        ]
+      },
+      {
+        "title": "note",
+        "description": [
+          "<script>window.__xss=1</script>"
+        ]
+      }
+    ]
+  }
+}

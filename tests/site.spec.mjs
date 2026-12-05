@@ -9,7 +9,9 @@ import { LOG } from './fixtures.mjs';
 
 const require = createRequire(import.meta.url);
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const VIEWS = ['home', 'upload', 'certificates', 'audit', 'export', 'faq', 'developers', 'about', 'ca/1', 'ca/7'];
+const VIEWS = ['home', 'upload', 'certificates', 'audit', 'export', 'faq', 'developers', 'about', 'ca/1', 'ca/7',
+  'evidence/388b5c578b33a0ca3509065a1eb5ea2d86389aa968ff754cec574bfb0c0b0142',
+  'evidence/94707cd79d1758d09dcdc9202c86a1dd774f3c7bd11b03c2cf7ff2b593d40fc5'];
 
 // Collect page errors and CSP violations; fail the test if any appear
 function watchErrors(page) {
