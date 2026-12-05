@@ -1,0 +1,25 @@
+name: API contract
+
+# Checks the live OpenAuthority API against its published JSON Schemas and the
+# fields this website relies on, so an API change that would break the site is
+# caught even when no website change is made.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node tests/contract-live.mjs https://openauthority.dev

@@ -13,7 +13,8 @@
 // Registers the delegated click, key and input handlers
 import './events.js';
 import { whenIdle } from './api.js';
-import { loadLiveStats } from './home.js';
+import { loadFooterStatus, loadLiveStats } from './home.js';
+import { renderThemeButton } from './theme.js';
 import { initRouter, prefetchAllPartials } from './router.js';
 import { $, $$, num, relTime } from './util.js';
 // ============================================
@@ -39,6 +40,7 @@ export function setCopyrightYears() {
 
 document.addEventListener('DOMContentLoaded', () => {
   setCopyrightYears();
+  renderThemeButton();
   setInterval(refreshRelativeTimes, 60000);
   document.addEventListener('visibilitychange', refreshRelativeTimes);
   initRouter();
@@ -47,5 +49,6 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('load', () => whenIdle(() => {
     prefetchAllPartials();
     loadLiveStats();
+    loadFooterStatus();
   }), { once: true });
 });

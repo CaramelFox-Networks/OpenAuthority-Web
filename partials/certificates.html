@@ -5,6 +5,20 @@
     <input type="search" class="search-input" id="certSearch" placeholder="Search by subject, domain, or fingerprint...">
     <button class="btn btn-secondary" id="certSearchBtn">Search</button>
   </div>
+  <div class="log-filters">
+    <label class="field"><span class="field-name">Status</span>
+      <select id="certStatus" class="select">
+        <option value="all">All statuses</option>
+        <option value="active">Active</option>
+        <option value="probationary">Probationary</option>
+      </select></label>
+    <label class="field"><span class="field-name">Sort</span>
+      <select id="certSort" class="select">
+        <option value="newest">Newest first</option>
+        <option value="name">Name (A–Z)</option>
+        <option value="expiry">Expiring soonest</option>
+      </select></label>
+  </div>
   <p class="list-summary" id="certSummary" aria-live="polite"></p>
   <div id="certList" class="cert-list"><div class="loading"><div class="spinner"></div>Loading certificates...</div></div>
   <div id="certPagination" class="pagination"></div>

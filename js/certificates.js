@@ -10,11 +10,11 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { controllers, fetchJSON, isAbort, setBusy } from './api.js';
+import { controllers, fetchAllCertificates, fetchJSON, finishRequest, isAbort, setBusy, startRequest } from './api.js';
 import { healthBadges, keyLabel, releaseBadges, sigHash } from './badges.js';
 import { caDnssec, releaseInfo } from './dnssec.js';
 import { renderPagination } from './pagination.js';
-import { loadedPartials } from './router.js';
+import { loadedPartials, parseHash } from './router.js';
 import { $, PROBATION_CHECKS, constraintTagsHtml, cssToken, esc, extractCN, failHtml, fmtDate, num, timeHtml } from './util.js';
 // ============================================
 // CERTIFICATES
@@ -78,18 +78,80 @@ export function certItemHtml(c) {
   </a>`;
 }
 
+// Status filter and sort order. The API has neither, so a non-default choice
+// works on the whole list (fetchAllCertificates) and pages it here.
+export const CERT_STATUSES = { all: 'All statuses', active: 'Active', probationary: 'Probationary' };
+export const CERT_SORTS = {
+  newest: { label: 'Newest first' },
+  name: { label: 'Name (A–Z)', compare: (a, b) => extractCN(a.subject).localeCompare(extractCN(b.subject)) },
+  expiry: { label: 'Expiring soonest', compare: (a, b) => new Date(a.not_after) - new Date(b.not_after) }
+};
+export let certView = { status: 'all', sort: 'newest' };
+
+function certViewFromHash() {
+  const { params } = parseHash();
+  return {
+    status: CERT_STATUSES[params.get('status')] ? params.get('status') : 'all',
+    sort: CERT_SORTS[params.get('sort')] ? params.get('sort') : 'newest'
+  };
+}
+
+export function initCertControls() {
+  certView = certViewFromHash();
+  const status = $('#certStatus');
+  const sort = $('#certSort');
+  if (!status || !sort) return;
+  status.value = certView.status;
+  sort.value = certView.sort;
+  const onChange = () => {
+    certView = { status: status.value, sort: sort.value };
+    const params = new URLSearchParams();
+    if (certView.status !== 'all') params.set('status', certView.status);
+    if (certView.sort !== 'newest') params.set('sort', certView.sort);
+    history.replaceState({ ...history.state, tab: 'certificates' }, '', '#certificates' + (params.toString() ? `?${params}` : ''));
+    certPage = 1;
+    loadCertificates();
+  };
+  status.addEventListener('change', onChange);
+  sort.addEventListener('change', onChange);
+}
+
+export function syncCertViewFromHash() {
+  const next = certViewFromHash();
+  if (next.status === certView.status && next.sort === certView.sort) return;
+  certView = next;
+  if ($('#certStatus')) $('#certStatus').value = next.status;
+  if ($('#certSort')) $('#certSort').value = next.sort;
+  certPage = 1;
+  loadCertificates();
+}
+
+// One page of CAs: from the API directly, or filtered and sorted from the whole list
+async function certPageData() {
+  if (certView.status === 'all' && certView.sort === 'newest') {
+    const params = new URLSearchParams({ page: certPage, limit: 10 });
+    if (certSearch) params.append('search', certSearch);
+    return fetchJSON('certs', '/api/v2/certificates?' + params);
+  }
+  const ctrl = startRequest('certs');
+  let all = await fetchAllCertificates(certSearch);
+  finishRequest('certs', ctrl);
+  if (certView.status !== 'all') all = all.filter(c => c.status === certView.status);
+  const compare = CERT_SORTS[certView.sort].compare;
+  if (compare) all = [...all].sort(compare);
+  const totalPages = Math.max(1, Math.ceil(all.length / 10));
+  return { certificates: all.slice((certPage - 1) * 10, certPage * 10), pagination: { total: all.length, totalPages } };
+}
+
 export async function loadCertificates() {
   const list = $('#certList');
   if (!list) return;
 
   setBusy(list, true, 'Loading certificates...');
 
-  const params = new URLSearchParams({ page: certPage, limit: 10 });
-  if (certSearch) params.append('search', certSearch);
-
   let data;
   try {
-    data = await fetchJSON('certs', '/api/certificates?' + params);
+    data = await certPageData();
   } catch (e) {
     if (isAbort(e)) return; // a newer request replaced this one
     list.innerHTML = failHtml('Failed to load certificates.', 'certs');
@@ -103,9 +165,10 @@ export async function loadCertificates() {
   const total = num(data.pagination?.total);
   const certs = data.certificates || [];
 
-  $('#certSummary').textContent = certSearch
+  const filtered = certView.status !== 'all' ? ` · ${CERT_STATUSES[certView.status].toLowerCase()} only` : '';
+  $('#certSummary').textContent = (certSearch
     ? `${total.toLocaleString()} match${total === 1 ? '' : 'es'} for “${certSearch}”`
-    : `${total.toLocaleString()} certificate ${total === 1 ? 'authority' : 'authorities'} enrolled`;
+    : `${total.toLocaleString()} certificate ${total === 1 ? 'authority' : 'authorities'} ${certView.status === 'all' ? 'enrolled' : ''}`.trim()) + filtered;
 
   if (!certs.length) {
     list.innerHTML = '<div class="empty-state"><p>No certificates found.</p></div>';

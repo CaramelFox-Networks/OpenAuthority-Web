@@ -10,11 +10,12 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { certSearch, loadCertificates } from './certificates.js';
+import { certSearch, initCertControls, loadCertificates, syncCertViewFromHash } from './certificates.js';
 import { hideCertModal, showCertModal } from './dialog.js';
 import { initUpload } from './enroll.js';
+import { openFaqFromHash } from './faq.js';
 import { initExportFilter, loadReleaseInfo } from './export.js';
-import { initLogFilters, loadAuditLog, loadCheckpoints, loadTreeHead, syncLogFilterFromHash } from './transparency.js';
+import { initConsistencyForm, initLogFilters, initWatchForm, loadAuditLog, loadCheckpoints, loadHealth, loadNoteKey, loadTreeHead, syncLogFilterFromHash } from './transparency.js';
 import { $, $$, failHtml, spinnerHtml } from './util.js';
 // ============================================
 // STATE
@@ -30,11 +31,12 @@ export const tabTitles = {
   audit: 'Transparency | OpenAuthority',
   export: 'Export | OpenAuthority',
   faq: 'FAQ | OpenAuthority',
+  developers: 'API | OpenAuthority',
   about: 'About | OpenAuthority'
 };
 
 // Valid tabs for routing
-export const validTabs = ['home', 'upload', 'certificates', 'audit', 'export', 'faq', 'about'];
+export const validTabs = ['home', 'upload', 'certificates', 'audit', 'export', 'faq', 'developers', 'about'];
 
 // Platform detection
 export function detectPlatform() {
@@ -156,13 +158,21 @@ export function initPartial(name) {
       break;
     case 'certificates':
       if ($('#certSearch')) $('#certSearch').value = certSearch;
+      initCertControls();
       loadCertificates();
       break;
     case 'audit':
       initLogFilters();
+      loadHealth();
+      loadNoteKey();
+      initWatchForm();
+      initConsistencyForm();
       loadTreeHead();
       loadCheckpoints();
       loadAuditLog();
+      break;
+    case 'faq':
+      openFaqFromHash();
       break;
     case 'export':
       highlightRecommendedDownload();
@@ -198,6 +208,8 @@ export async function routeFromHash({ restoreScrollY = null } = {}) {
   } else {
     await switchTab(tab, { restoreScrollY });
     if (tab === 'audit' && loadedPartials.has('audit')) syncLogFilterFromHash();
+    if (tab === 'certificates' && loadedPartials.has('certificates')) syncCertViewFromHash();
+    if (tab === 'faq' && loadedPartials.has('faq')) openFaqFromHash();
   }
 }
 

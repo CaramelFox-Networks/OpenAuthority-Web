@@ -1,0 +1,172 @@
+// Tests for re-enrollment, the pre-check, feeds, service status, consistency
+// proofs, Trust Store filters, FAQ links, the theme switch and the API page.
+import { test, expect } from '@playwright/test';
+import { LISTED } from './fixtures.mjs';
+
+async function open(page, hash) {
+  await page.goto('/#' + hash);
+  await page.waitForLoadState('networkidle');
+}
+
+function watchErrors(page) {
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error' || /Content Security Policy/.test(m.text())) errors.push(m.text()); });
+  return errors;
+}
+
+test('re-enrollment: both certificates link to each other and history is marked', async ({ page }) => {
+  await open(page, 'ca/1');
+  await expect(page.locator('#modalContent .message-info')).toContainText('Re-enrolled from CA #7');
+  await expect(page.locator('#certAuditBody')).toContainText('Re-enrolled');
+  await expect(page.locator('#certAuditBody tr.prev-cert').first()).toContainText('Previous certificate');
+
+  await page.goto('/#ca/7');
+  await expect(page.locator('#modalContent .message-info')).toContainText('replaced');
+  await expect(page.locator('#modalContent .message-info a')).toHaveAttribute('href', '#ca/1');
+  await expect(page.locator('#modalContent .status-badge').first()).toHaveText('superseded');
+  await expect(page.locator('#certAuditBody')).toContainText('Superseded by reissue');
+});
+
+test('certificate dialog offers feeds for each permitted domain', async ({ page }) => {
+  await open(page, 'ca/1');
+  await expect(page.locator('#modalContent a[href="/api/v2/feeds/domain/healthy.example.atom"]')).toBeVisible();
+  await expect(page.locator('#modalContent a[href="/api/v2/feeds/domain/healthy.example.json"]')).toBeVisible();
+});
+
+test('pre-check lists every check with its fix and the records to publish', async ({ page }) => {
+  const errors = watchErrors(page);
+  await open(page, 'upload');
+  await page.setInputFiles('#certFile', { name: 'root.pem', mimeType: 'application/x-pem-file', buffer: Buffer.from([0x30, 1, 2, 3]) });
+  await page.click('#precheckBtn');
+  const report = page.locator('#precheckResult');
+  await expect(report).toContainText('Not ready: 1 check failed');
+  await expect(report).toContainText('Publish the TXT record below');
+  await expect(report.locator('.check-list li.warn')).toContainText('DNSSEC');
+  await expect(report.locator('.precheck-record')).toContainText('_openauthority.new.example.');
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+test('pre-check shows re-enrollment and rate limits', async ({ page }) => {
+  let reply = { ok: true, outcome: 'reenrollment', reenrolls: 1, checks: [{ check: 'trust-store', status: 'pass', message: 'Re-enrolls CA 1.' }], dnsRecords: [] };
+  await page.route('**/api/v2/precheck', route => route.fulfill({ status: 200, json: reply }));
+  await open(page, 'upload');
+  await page.setInputFiles('#certFile', { name: 'root.pem', mimeType: 'application/x-pem-file', buffer: Buffer.from([0x30, 1, 2, 3]) });
+  await page.click('#precheckBtn');
+  await expect(page.locator('#precheckResult')).toContainText('this will re-enroll CA #1');
+
+  await page.unroute('**/api/v2/precheck');
+  await page.route('**/api/v2/precheck', route => route.fulfill({ status: 429, headers: { 'Retry-After': '1200' }, json: { error: 'Rate limit' } }));
+  await page.click('#precheckBtn');
+  await expect(page.locator('#precheckResult')).toContainText('about 20 minutes');
+});
+
+test('transparency: service status, note key, signed notes and consistency proofs', async ({ page }) => {
+  await open(page, 'audit');
+  await expect(page.locator('#healthPanel')).toContainText('1 job needs attention');
+  await expect(page.locator('#healthPanel li.tone-bad')).toContainText('2 failures in a row');
+  await expect(page.locator('#noteKey')).toContainText('tlog.openauthority.dev+1808662d');
+  await expect(page.locator('.checkpoint').first().locator('.cp-details')).toHaveCount(2);
+
+  await expect(page.locator('#oldSize')).toHaveValue('1190');
+  await expect(page.locator('#newSize')).toHaveValue('1230');
+  await page.click('#consistencyForm button');
+  await expect(page.locator('#consistencyResult')).toContainText('contains the tree at 1,190 entries');
+  await page.fill('#oldSize', '2000');
+  await page.click('#consistencyForm button');
+  await expect(page.locator('#consistencyResult')).toContainText('no larger than the later size');
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+});
+
+test('footer status dot summarises service health', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#statusLink')).toHaveClass(/tone-bad/, { timeout: 10_000 });
+  await expect(page.locator('#statusText')).toHaveText('1 job needs attention');
+});
+
+test('watch a domain gives feed links, after validating the name', async ({ page }) => {
+  await open(page, 'audit');
+  await page.fill('#watchDomain', 'https://Example.COM/path');
+  await page.click('#watchForm button');
+  await expect(page.locator('#watchResult a').first()).toHaveAttribute('href', /\/api\/v2\/feeds\/domain\/example\.com\.atom$/);
+  await page.fill('#watchDomain', 'bad..domain');
+  await page.click('#watchForm button');
+  await expect(page.locator('#watchResult')).toContainText('Domain has an empty label');
+});
+
+test('trust store: status filter and sort, kept in the URL', async ({ page }) => {
+  await open(page, 'certificates');
+  await expect(page.locator('a.cert-item')).toHaveCount(LISTED.length);
+  await page.selectOption('#certStatus', 'probationary');
+  await expect(page).toHaveURL(/#certificates\?status=probationary$/);
+  await expect(page.locator('a.cert-item')).toHaveCount(1);
+  await expect(page.locator('#certSummary')).toContainText('probationary only');
+
+  await page.selectOption('#certStatus', 'all');
+  await page.selectOption('#certSort', 'expiry');
+  await expect(page.locator('a.cert-item').first()).toContainText('Weak Root');
+  await page.selectOption('#certSort', 'name');
+  await expect(page.locator('a.cert-item').first()).toContainText('Evil');
+
+  await page.goto('/#certificates?status=active&sort=name');
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('#certStatus')).toHaveValue('active');
+  await expect(page.locator('#certSort')).toHaveValue('name');
+});
+
+test('CA lists follow pagination past 100 CAs', async ({ page }) => {
+  const many = Array.from({ length: 250 }, (_, i) => ({ ...LISTED[0], id: 1000 + i, subject: `C=US, CN=Bulk Root ${String(i).padStart(3, '0')}` }));
+  await page.route(/\/api\/v2\/certificates\?/, route => {
+    const q = new URL(route.request().url()).searchParams;
+    const limit = Math.min(100, Number(q.get('limit') || 10)), p = Number(q.get('page') || 1);
+    route.fulfill({ json: { certificates: many.slice((p - 1) * limit, p * limit), pagination: { page: p, limit, total: many.length, totalPages: Math.ceil(many.length / limit) } } });
+  });
+  await open(page, 'audit');
+  await expect(page.locator('#logCa option')).toHaveCount(251);
+  await page.goto('/#certificates?sort=name');
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('#certSummary')).toContainText('250 certificate authorities');
+});
+
+test('FAQ answers can be linked to', async ({ page }) => {
+  await page.goto('/#faq?q=ip-addresses');
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('#faq-ip-addresses')).toHaveClass(/open/);
+  await expect(page.locator('#faq-ip-addresses .faq-question')).toHaveAttribute('aria-expanded', 'true');
+  await page.click('#faq-feeds .faq-question');
+  await expect(page).toHaveURL(/#faq\?q=feeds$/);
+
+  // A link from a CA's details opens the right answer
+  await page.goto('/#ca/2');
+  await page.click('#modalContent a[href="#faq?q=ip-addresses"]');
+  await expect(page.locator('#faq-ip-addresses')).toHaveClass(/open/);
+});
+
+test('theme switch cycles system, light, dark and is remembered', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const light = await bg();
+  await page.click('#themeToggle');            // system -> light
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.click('#themeToggle');            // light -> dark
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  expect(await bg()).not.toBe(light);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.click('#themeToggle');            // dark -> system
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme', /./);
+  expect(await bg()).toBe(light);
+});
+
+test('the API page links the OpenAPI document and the site calls /api/v2', async ({ page }) => {
+  const calls = [];
+  page.on('request', r => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/')) calls.push(u.pathname); });
+  await open(page, 'developers');
+  await expect(page.locator('a[href="/api/v2/openapi.json"]')).toBeVisible();
+  for (const view of ['certificates', 'audit', 'export', 'upload']) await open(page, view);
+  expect(calls.length).toBeGreaterThan(0);
+  expect(calls.filter(p => !p.startsWith('/api/v2/'))).toEqual([]);
+});

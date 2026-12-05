@@ -10,17 +10,25 @@ the static site that presents them.
 
 ## What the site does
 
-| Page | What it shows | API it uses |
+All calls go to the stable, documented API at `/api/v2` (OpenAPI document at `/api/v2/openapi.json`).
+
+| Page | What it shows | API it uses (`/api/v2/…`) |
 |---|---|---|
-| Home | What OpenAuthority is; live log size, last checkpoint, CA count | `/api/transparency/tree-head`, `/api/certificates` |
-| Enroll CA | Upload a CA; the SHA-512 fingerprint and DNS TXT record are computed in the browser; optional DNS check against two public resolvers | `/api/upload`, `/api/validate-domain`, Cloudflare and Google DNS-over-HTTPS |
-| Trust Store | Every active and probationary CA with at-a-glance badges; a dialog per CA (`#ca/<id>`) | `/api/certificates`, `/api/certificate/<id>`, `/api/evidence/<sha256>`, `/api/audit?ca_id=` |
-| Transparency | Signed tree head, checkpoints with Rekor and RFC 3161 anchors, log entries filterable by CA and type, integrity check | `/api/transparency/*`, `/api/audit`, `/api/audit/verify` |
-| Export | The current signed release; choose how strict the export is; downloads in every format | `/api/export?format=…&ip_scope=…&dnssec=…&purpose=…` |
-| FAQ, About | How it works, the badges, IP-address policy, trust purposes, documentation links | none |
+| Home | What OpenAuthority is; live log size, last checkpoint, CA count | `transparency/tree-head`, `certificates` |
+| Enroll CA | Upload a CA; fingerprint and DNS TXT record computed in the browser; optional DNS check against two public resolvers; a full pre-check of every upload check, with fixes; re-enrollment of reissued certificates | `precheck`, `upload`, `validate-domain`, Cloudflare and Google DNS-over-HTTPS |
+| Trust Store | Every active and probationary CA with badges, a status filter and sorting (`#certificates?status=&sort=`); a dialog per CA (`#ca/<id>`) with re-enrollment history and domain feeds | `certificates`, `certificate/<id>`, `evidence/<sha256>`, `audit-log?ca_id=` |
+| Transparency | Service status of the scheduled jobs; signed tree head; checkpoints with Rekor, RFC 3161, signed notes and consistency proofs; a consistency-proof tool; the tlog mirror; domain feeds; log entries filterable by CA and type (`#audit?ca=&type=`) | `health`, `transparency/*`, `public-key`, `audit-log`, `feeds/*` |
+| Export | The current signed release; how strict the export is; downloads in every format; the trust store feed | `export?format=…&ip_scope=…&dnssec=…&purpose=…` |
+| API | The v2 API for developers: OpenAPI, schemas, rate limits, examples | none |
+| FAQ, About | How it works, badges, IP policy, trust purposes, re-enrollment, feeds; answers link as `#faq?q=<id>` | none |
+
+The footer shows a service status dot from `health`, and the header has a light/dark/system theme switch
+(remembered per browser; `js/theme-init.js` applies it before the page renders).
 
 Badges are derived from the certificate API (`ip_scope`, `key`, `last_success_at`, `consecutive_failures`) and the
-signed release (`dnssec`, excluded CAs). Each appears only when its data is present.
+signed release (`dnssec`, excluded CAs). Each appears only when its data is present. The release is currently read
+from `export?format=json`, which includes every CA's evidence; a lighter release summary in the API would make the
+Trust Store cheaper to load as the store grows.
 
 ## How it's built
 
@@ -30,6 +38,7 @@ No framework and no build step: the files in this repository are served as they 
 index.html          page shell: header, home page, footer, certificate dialog
 partials/*.html     the other tabs, fetched on first visit (and prefetched when idle)
 js/main.js          entry point, loaded with <script type="module">
+js/theme-init.js    classic script in <head> that applies the saved theme early
 js/*.js             one module per area (router, events, certificates, transparency,
                     export, enroll, dialog, badges, dnssec, log, api, util, ...)
 styles.css          all styles; light and dark themes follow the system setting
@@ -66,11 +75,19 @@ npx playwright install chromium   # once
 npm test
 ```
 
-The suite (`tests/site.spec.mjs`) checks every view at 320, 375 and 1280 px for errors, CSP violations and sideways
+The suite (`tests/site.spec.mjs`, `tests/features.spec.mjs`, `tests/contract.spec.mjs`) checks every view at 320, 375 and 1280 px for errors, CSP violations and sideways
 scrolling, and runs axe for WCAG 2 A/AA in light and dark mode. It also covers routing and the certificate dialog,
 badges, log filters, retry after a failed load, live relative times, the export controls, the Enroll fingerprint and
 DNS check, and the no-JavaScript fallback. GitHub Actions runs it on every pull request
 (`.github/workflows/test.yml`).
+
+### API contract
+
+`tests/schemas/` holds the backend's published JSON Schemas. The mock API is validated against them in the normal
+test run (`tests/contract.spec.mjs`), and `npm run contract` (`tests/contract-live.mjs`) validates the **live** API
+against the schemas it publishes, checks the fields and headers the site relies on, and fails if the vendored
+schemas are out of date. `.github/workflows/contract.yml` runs it daily. When it reports a stale schema, copy the new
+one from `https://openauthority.dev/api/v2/schemas/` into `tests/schemas/` and update the mock to match.
 
 ## Deployment
 
@@ -82,7 +99,8 @@ openauthority.dev, `/api/*` is routed to the API Worker. `_headers` sets:
   third-party hosts without updating it);
 - clickjacking protection, a Permissions-Policy and COOP;
 - `Cache-Control: no-cache` on the page, scripts, styles and partials, so after a deploy every visitor gets
-  matching versions (unchanged files still come back as a quick 304).
+  matching versions (unchanged files still come back as a quick 304). The Cloudflare zone's **Browser Cache TTL**
+  must be set to "Respect Existing Headers", or it overrides this with its own max-age.
 
 ## License
 

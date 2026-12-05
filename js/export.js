@@ -10,7 +10,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { finishRequest, isAbort, setBusy, startRequest } from './api.js';
+import { fetchAllCertificates, finishRequest, isAbort, setBusy, startRequest } from './api.js';
 import { releaseInfo } from './dnssec.js';
 import { $, $$, copyBtnHtml, errorHtml, esc, extractCN, failHtml, fmtNum, num, shortHash } from './util.js';
 // ============================================
@@ -24,7 +24,7 @@ export async function loadReleaseInfo() {
   try {
     // The PEM bundle is small and carries the release identifiers in headers
     // The whole release (ip_scope=any): the signed contentHash covers every CA, not a filtered export
-    const res = await fetch('/api/export?format=pem&ip_scope=any', { signal: ctrl.signal });
+    const res = await fetch('/api/v2/export?format=pem&ip_scope=any', { signal: ctrl.signal });
     if (!res.ok) {
       let msg = 'No trust store release has been published yet.';
       try { msg = (await res.json()).error || msg; } catch { /* not JSON */ }
@@ -125,9 +125,9 @@ export function applyExportFilter() {
   saveExportPref();
   const q = exportQuery();
   $$('.download-card[data-format]').forEach(a => {
-    a.href = `/api/export?format=${encodeURIComponent(a.dataset.format)}&${q}`;
+    a.href = `/api/v2/export?format=${encodeURIComponent(a.dataset.format)}&${q}`;
   });
-  const base = 'https://openauthority.dev/api/export';
+  const base = 'https://openauthority.dev/api/v2/export';
   const curl = $('#exportCurl');
   if (curl) curl.textContent = `curl -o openauthority.pem "${base}?format=pem&${q}"\ncurl "${base}?format=json&${q}"   # signed release with evidence and selection`;
   const p11 = $('#installP11kit');
@@ -139,9 +139,8 @@ export function applyExportFilter() {
 // Release format 4 records both; older releases fall back to the certificate API.
 export function exportCaInfo() {
   if (!exportCaInfoPromise) {
-    exportCaInfoPromise = fetch('/api/certificates?limit=100')
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => new Map((d?.certificates || []).map(c => [String(c.id), c])))
+    exportCaInfoPromise = fetchAllCertificates()
+      .then(list => new Map(list.map(c => [String(c.id), c])))
       .catch(() => new Map());
   }
   return exportCaInfoPromise;
@@ -168,7 +167,7 @@ export async function loadExportPreview() {
   const f = { ...exportFilter };
   try {
     const [res, release, infos] = await Promise.all([
-      fetch(`/api/export?format=pem&${exportQuery(f)}`, { signal: ctrl.signal }),
+      fetch(`/api/v2/export?format=pem&${exportQuery(f)}`, { signal: ctrl.signal }),
       releaseInfo(),
       exportCaInfo()
     ]);

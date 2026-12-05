@@ -127,7 +127,7 @@ export function dnssecSectionHtml(s) {
     const meta = [
       d.detail ? esc(d.detail) : '',
       d.checkedAt ? `checked ${timeHtml(d.checkedAt)}` : '',
-      d.evidence ? `<a href="/api/evidence/${d.evidence}" target="_blank" rel="noopener">Evidence</a>` : ''
+      d.evidence ? `<a href="/api/v2/evidence/${d.evidence}" target="_blank" rel="noopener">Evidence</a>` : ''
     ].filter(Boolean).join(' · ');
     return `<div class="dnssec-row">
       <div class="dnssec-row-main"><code>${esc(d.domain)}</code><span class="event-badge tone-${cssToken(st.tone)}">${esc(st.label)}</span></div>

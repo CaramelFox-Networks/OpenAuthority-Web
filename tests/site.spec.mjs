@@ -9,7 +9,7 @@ import { LOG } from './fixtures.mjs';
 
 const require = createRequire(import.meta.url);
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const VIEWS = ['home', 'upload', 'certificates', 'audit', 'export', 'faq', 'about', 'ca/1'];
+const VIEWS = ['home', 'upload', 'certificates', 'audit', 'export', 'faq', 'developers', 'about', 'ca/1', 'ca/7'];
 
 // Collect page errors and CSP violations; fail the test if any appear
 function watchErrors(page) {
@@ -144,7 +144,7 @@ test('transparency: log filters work and are kept in the URL', async ({ page }) 
   await page.selectOption('#logType', 'all');
   await page.selectOption('#logCa', '1');
   await expect(page).toHaveURL(/#audit\?ca=1$/);
-  await expect(page.locator('#auditLog tbody tr')).toHaveCount(2);
+  await expect(page.locator('#auditLog tbody tr')).toHaveCount(LOG.filter(l => l.ca_id === 1).length);
 
   await page.goto('/#audit?ca=5&type=events');
   await page.reload();
@@ -157,7 +157,7 @@ test('transparency: log filters work and are kept in the URL', async ({ page }) 
 
 test('a failed load offers "Try again", which recovers', async ({ page }) => {
   let fail = true;
-  await page.route('**/api/transparency/tree-head', route => (fail ? route.fulfill({ status: 500, body: '{}' }) : route.fallback()));
+  await page.route('**/api/v2/transparency/tree-head', route => (fail ? route.fulfill({ status: 500, body: '{}' }) : route.fallback()));
   await open(page, 'audit');
   await expect(page.locator('#treeHead [data-retry="treeHead"]')).toBeVisible();
   fail = false;
@@ -199,7 +199,7 @@ test('export: strictness controls the selection and every link', async ({ page }
 });
 
 test('export: an empty selection disables downloads and offers Relaxed', async ({ page }) => {
-  await page.route(/\/api\/export\?format=pem&ip_scope=bounded/, route =>
+  await page.route(/\/api\/v2\/export\?format=pem&ip_scope=bounded/, route =>
     route.fulfill({ status: 200, headers: { 'X-Export-Certificates': '0 of 3' }, body: '' }));
   await open(page, 'export');
   await expect(page.locator('#exportPreview')).toContainText('0 of 3');

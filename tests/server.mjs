@@ -47,23 +47,42 @@ function exportSelection(q) {
 
 function api(req, res, url) {
   const q = url.searchParams;
-  const p = url.pathname;
+  // /api/v2 serves the documented endpoints; map its names onto the handlers below
+  let p = url.pathname.replace(/^\/api\/v2\//, '/api/');
+  if (p === '/api/audit-log') p = '/api/audit';
+  if (p === '/api/transparency/verify' && req.method === 'POST') p = '/api/audit/verify';
+  if (p === '/api/public-key') return json(res, F.PUBLIC_KEY);
+  if (p === '/api/health') return json(res, F.HEALTH);
   let m;
   if (p === '/api/certificates') {
     const s = q.get('search') || '';
-    const list = F.CAS.filter(c => !s || c.subject.includes(s) || c.fingerprint_sha512.includes(s) || c.fingerprint_sha256.includes(s));
-    return json(res, { certificates: list, pagination: { page: 1, limit: 10, total: list.length, totalPages: 1 } });
+    const list = F.LISTED.filter(c => !s || c.subject.includes(s) || c.fingerprint_sha512.includes(s) || c.fingerprint_sha256.includes(s));
+    const limit = Math.min(100, Number(q.get('limit') || 10)), page = Number(q.get('page') || 1);
+    return json(res, { certificates: list.slice((page - 1) * limit, page * limit),
+      pagination: { page, limit, total: list.length, totalPages: Math.max(1, Math.ceil(list.length / limit)) } });
+  }
+  if (p === '/api/precheck' && req.method === 'POST') return json(res, F.PRECHECK);
+  if (p === '/api/transparency/consistency') {
+    const oldSize = Number(q.get('oldSize')), newSize = Number(q.get('newSize'));
+    if (!(oldSize >= 1 && oldSize <= newSize)) return json(res, { error: 'Invalid tree sizes: need 1 <= oldSize <= newSize' }, 400);
+    return json(res, { proof: { oldSize, newSize, oldRoot: 'aa'.repeat(32), newRoot: 'cd'.repeat(32), proof: ['11'.repeat(32), '22'.repeat(32), '33'.repeat(32)] } });
+  }
+  if ((m = /^\/api\/feeds\/domain\/(.+)\.(atom|json)$/.exec(p))) {
+    return json(res, { version: 'https://jsonfeed.org/version/1.1', title: `OpenAuthority: CAs for ${decodeURIComponent(m[1])}`, items: [] });
   }
   if ((m = /^\/api\/certificate\/(\d+)$/.exec(p))) {
     const c = F.CAS.find(x => x.id === Number(m[1]));
     if (!c) return json(res, { error: 'Certificate not found' }, 404);
-    const log = F.LOG.filter(l => l.ca_id === c.id);
+    // A re-enrolled CA's history includes the CAs it was re-enrolled from
+    const history = c.id === 1 ? [1, 7] : [c.id];
+    const log = F.LOG.filter(l => history.includes(l.ca_id));
     return json(res, {
       ...c, pem_data: F.PEM, audit_log: log, first_seen: c.created_at, last_verified: c.last_success_at,
       next_verification: new Date(Date.now() + 4 * 3600e3).toISOString(),
       total_successful_verifications: log.filter(l => l.success).length, total_failed_verifications: log.filter(l => !l.success).length,
       eligibility_status: { eligible_for_export: [1, 2, 6].includes(c.id) },
-      inclusion_proof: { leafHash: 'ab', leafIndex: 3, siblings: [{ hash: '1', position: 'left' }], root: 'cd'.repeat(32), treeSize: 1234 }
+      inclusion_proof: { leafHash: 'ab', leafIndex: 3, siblings: [{ hash: '1', position: 'left' }], root: 'cd'.repeat(32), treeSize: 1234 },
+      superseded_by: c.superseded_by ?? null, reenrolled_from: c.id === 1 ? 7 : null, history_ca_ids: history
     });
   }
   if (p === '/api/audit/verify') {

@@ -33,7 +33,7 @@ export let releaseInfoPromise = null;  // Promise<{ releaseId, map: Map<caId, dn
 
 export function fetchEvidence(hash) {
   if (!evidenceCache.has(hash)) {
-    const p = fetch(`/api/evidence/${hash}`)
+    const p = fetch(`/api/v2/evidence/${hash}`)
       .then(r => (r.ok ? r.json() : null))
       .catch(() => null);
     evidenceCache.set(hash, p);
@@ -43,7 +43,7 @@ export function fetchEvidence(hash) {
 
 export function releaseInfo() {
   if (!releaseInfoPromise) {
-    releaseInfoPromise = fetch('/api/export?format=json')
+    releaseInfoPromise = fetch('/api/v2/export?format=json')
       .then(r => (r.ok ? r.json() : null))
       .then(d => {
         const map = new Map();       // CA id -> dnssec, since release format 3
@@ -127,7 +127,7 @@ export function caDnssec(caId, logs) {
     }
     let entries = logs;
     if (!entries) {
-      const res = await fetch(`/api/audit?ca_id=${num(caId)}&limit=50`);
+      const res = await fetch(`/api/v2/audit-log?ca_id=${num(caId)}&limit=50`);
       if (!res.ok) throw new Error(`Request failed (${res.status})`);
       entries = (await res.json()).logs || [];
     }

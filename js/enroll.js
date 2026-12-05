@@ -60,9 +60,13 @@ export function initUpload() {
     dropZone.querySelector('.upload-title').textContent = file.name;
     dropZone.querySelector('.upload-hint').textContent = 'Ready to verify';
     submitBtn.disabled = false;
+    $('#precheckBtn').disabled = false;
+    $('#precheckResult').innerHTML = '';
     msg.innerHTML = '';
     showFingerprint(file);
   }
+
+  $('#precheckBtn').addEventListener('click', () => runPrecheck(fileInput.files[0]));
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -75,7 +79,7 @@ export function initUpload() {
     fd.append('certificate', fileInput.files[0]);
 
     try {
-      const res = await fetch('/api/upload', { method: 'POST', body: fd });
+      const res = await fetch('/api/v2/upload', { method: 'POST', body: fd });
       let data = {};
       try { data = await res.json(); } catch { /* non-JSON response */ }
 
@@ -90,6 +94,7 @@ export function initUpload() {
     }
 
     submitBtn.disabled = !fileInput.files[0];
+    $('#precheckBtn').disabled = !fileInput.files[0];
     submitBtn.textContent = 'Verify & Enroll CA';
   });
 }
@@ -247,7 +252,7 @@ export async function checkDnsRecord() {
 
   // Use the API's own domain rules first
   try {
-    const v = await fetchJSON('validateDomain', `/api/validate-domain?domain=${encodeURIComponent(domain)}`);
+    const v = await fetchJSON('validateDomain', `/api/v2/validate-domain?domain=${encodeURIComponent(domain)}`);
     if (v && v.isValid === false) {
       out.innerHTML = errorHtml(v.error || 'That is not a valid domain name.');
       return;
@@ -283,4 +288,65 @@ export async function checkDnsRecord() {
         ? '<div class="text-sm mt-05">✓ Both resolvers validated the answer with DNSSEC, so checks for this domain will be provable and can earn the CA a DNSSEC badge.</div>'
         : '<div class="text-sm mt-05">This zone isn’t DNSSEC-signed, so checks will rely on resolver agreement. Signing the zone makes them provable and earns a DNSSEC badge.</div>') : ''}
     </div></div>`;
+}
+
+// ---- Pre-check: every upload check, nothing stored (POST /api/v2/precheck) ----
+
+const PRECHECK_LABELS = {
+  file: 'File', parse: 'Certificate', validity: 'Validity', 'trust-store': 'Trust store',
+  domain: 'Domain', dns: 'DNS record', dnssec: 'DNSSEC', rdap: 'RDAP'
+};
+const PRECHECK_MARKS = { pass: '✓', warn: '!', fail: '✗' };
+
+export function precheckReportHtml(report) {
+  const checks = Array.isArray(report.checks) ? report.checks : [];
+  const failures = checks.filter(c => c.status === 'fail').length;
+  const headline = report.outcome === 'reenrollment'
+    ? `Ready: this will re-enroll <a href="#ca/${num(report.reenrolls)}" data-id="${num(report.reenrolls)}">CA #${num(report.reenrolls)}</a> with the reissued certificate.`
+    : report.ok
+      ? 'Ready to enroll: every check passed.'
+      : `Not ready: ${failures} check${failures === 1 ? '' : 's'} failed. Each one says how to fix it.`;
+  const rows = checks.map(c => {
+    const status = ['pass', 'warn', 'fail'].includes(c.status) ? c.status : 'warn';
+    return `<li class="${status === 'pass' ? 'ok' : status === 'fail' ? 'fail' : 'warn'}">
+      <span class="check-mark" aria-hidden="true">${PRECHECK_MARKS[status]}</span>
+      <span><span class="check-kind">${esc(PRECHECK_LABELS[c.check] || c.check)}</span>${c.target ? ` <code>${esc(c.target)}</code>` : ''} ${esc(c.message || '')}${c.fix && status !== 'pass' ? `<span class="check-fix">${esc(c.fix)}</span>` : ''}</span>
+    </li>`;
+  }).join('');
+  const records = (report.dnsRecords || []).map(r => `
+    <div class="record-box">
+      <div class="fp-head"><span class="detail-label">${esc(r.type || 'TXT')} for ${esc(r.domain)}</span>${copyBtnHtml(r.value || '', `record for ${r.domain}`)}</div>
+      <pre class="code-block precheck-record" tabindex="0">${esc((r.names || [`_openauthority.${r.domain}`])[0])}.  IN  ${esc(r.type || 'TXT')}  "${esc(r.value || '')}"</pre>
+    </div>`).join('');
+  return `<div class="message ${report.ok ? 'message-success' : 'message-error'} precheck-report"><div>
+      <div class="fw-600">${headline}</div>
+      ${rows ? `<ul class="check-list">${rows}</ul>` : ''}
+    </div></div>
+    ${records ? `<details class="precheck-records"${report.ok ? '' : ' open'}><summary>DNS records to publish</summary>${records}</details>` : ''}`;
+}
+
+export async function runPrecheck(file) {
+  const out = $('#precheckResult');
+  const btn = $('#precheckBtn');
+  if (!out || !file) return;
+  out.innerHTML = spinnerHtml('Running every check...');
+  btn.disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append('certificate', file);
+    const res = await fetch('/api/v2/precheck', { method: 'POST', body: fd });
+    let data = {};
+    try { data = await res.json(); } catch { /* non-JSON response */ }
+    if (res.status === 429) {
+      const wait = Math.ceil(num(res.headers.get('Retry-After')) / 60);
+      out.innerHTML = errorHtml(`Pre-check limit reached (30 per hour). Try again${wait ? ` in about ${wait} minutes` : ' later'}.`);
+    } else if (Array.isArray(data.checks)) {
+      out.innerHTML = precheckReportHtml(data);
+    } else {
+      out.innerHTML = errorHtml(data.error || `The pre-check failed (${res.status}).`);
+    }
+  } catch (e) {
+    out.innerHTML = errorHtml(`The pre-check failed: ${e.message}`);
+  }
+  btn.disabled = false;
 }

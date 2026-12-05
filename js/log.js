@@ -24,6 +24,8 @@ export const EVENT_TYPES = {
   certificate_revoked: { label: 'Revoked', tone: 'bad' },
   certificate_expired: { label: 'Expired', tone: 'bad' },
   constraints_reevaluated: { label: 'Constraints re-evaluated', tone: 'neutral' },
+  certificate_superseded: { label: 'Superseded by reissue', tone: 'neutral' },
+  certificate_reenrolled: { label: 'Re-enrolled', tone: 'good' },
   external_anchor: { label: 'External anchor', tone: 'neutral' }
 };
 
@@ -65,10 +67,10 @@ export function entryTargetHtml(l) {
 export function entryLinksHtml(l) {
   const links = [];
   const ev = evidenceHash(l.details);
-  if (ev) links.push(`<a href="/api/evidence/${ev}" target="_blank" rel="noopener" title="Raw DNS/RDAP response, SHA-256 ${ev}">Evidence</a>`);
+  if (ev) links.push(`<a href="/api/v2/evidence/${ev}" target="_blank" rel="noopener" title="Raw DNS/RDAP response, SHA-256 ${ev}">Evidence</a>`);
   if (l.id !== undefined && l.id !== null) {
     const pos = l.tree_position !== undefined && l.tree_position !== null ? `#${num(l.tree_position)}` : 'Proof';
-    links.push(`<a href="/api/transparency/proof/${num(l.id)}" target="_blank" rel="noopener" title="Inclusion proof for this log entry">${pos}</a>`);
+    links.push(`<a href="/api/v2/transparency/proof/${num(l.id)}" target="_blank" rel="noopener" title="Inclusion proof for this log entry">${pos}</a>`);
   }
   return links.length ? `<span class="entry-links">${links.join('')}</span>` : '—';
 }
