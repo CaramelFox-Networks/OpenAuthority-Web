@@ -7,7 +7,7 @@
       <li>A <strong>root CA</strong> certificate (Basic Constraints: CA=true) that is <strong>currently valid</strong>, in PEM or DER format, up to 64 KB.</li>
       <li>A <strong>Name Constraints</strong> extension marked <strong>critical</strong>, permitting at least one DNS name (or excluding all DNS names and permitting IP ranges). Any email constraints must stay within the permitted domains.</li>
       <li>For each permitted domain, a DNS TXT record <code>openauthority-ca-sha512=&lt;fingerprint&gt;</code> at <code>_openauthority.&lt;domain&gt;</code> or at <code>&lt;domain&gt;</code>. Two independent public resolvers must both see it.</li>
-      <li>IP ranges are optional. For each one your CA permits, put the same fingerprint in the remarks of an RDAP registration covering the range. A CA that lists none is not limited by IP address (<a href="#faq" data-switch-tab="faq">see the FAQ for why</a>).</li>
+      <li>IP ranges are optional. For each one your CA permits, put the same fingerprint in the remarks of an RDAP registration covering the range. A CA that lists none is not limited by IP address (<a href="#faq?q=ip-addresses">see the FAQ for why</a>).</li>
       <li>Uploads are limited to 5 per hour.</li>
     </ul>
   </div>
@@ -34,9 +34,14 @@
 
     <li class="enroll-step">
       <div class="enroll-step-head"><span class="enroll-step-num">3</span><h2>Verify and enroll</h2></div>
-      <p class="text-sm c-secondary mb-1">OpenAuthority checks every permitted domain and IP range, then adds the CA as <strong>probationary</strong>. It becomes active after 7 days and 28 successful checks.</p>
+      <p class="text-sm c-secondary mb-1">OpenAuthority checks every permitted domain and IP range, then adds the CA as <strong>probationary</strong>. It becomes active after 7 days and 28 successful checks. A reissued certificate with the same key as a CA already in the store <a href="#faq?q=reenrollment">re-enrolls that CA</a> instead.</p>
+      <div id="precheckResult" aria-live="polite"></div>
       <div id="message" aria-live="polite"></div>
-      <button type="submit" form="uploadForm" class="btn btn-primary" id="submitBtn" disabled>Verify &amp; Enroll CA</button>
+      <div class="enroll-actions">
+        <button type="button" class="btn btn-secondary" id="precheckBtn" disabled>Check everything first</button>
+        <button type="submit" form="uploadForm" class="btn btn-primary" id="submitBtn" disabled>Verify &amp; Enroll CA</button>
+      </div>
+      <p class="text-xs c-tertiary mt-05">“Check everything first” runs every check an upload would and stores nothing (30 an hour).</p>
     </li>
   </ol>
 </div>

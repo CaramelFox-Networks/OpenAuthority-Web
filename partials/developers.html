@@ -1,0 +1,55 @@
+<div class="section-header"><h1>API for developers</h1><p>Everything this website shows comes from a public, documented API. Use it to automate enrollment checks, follow the trust store, or verify the log yourself.</p></div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Stable API: <code>/api/v2</code></h2><p class="card-description">Described by an OpenAPI 3.1 document, with JSON Schemas for every document it returns. Changes to v2 are additive only.</p></div>
+  <div class="export-actions mb-1">
+    <a class="btn btn-secondary" href="/api/v2/openapi.json" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-code"/></svg>OpenAPI document</a>
+    <a class="btn btn-secondary" href="https://github.com/CaramelFox-Networks/OpenAuthority/tree/main/schemas" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-doc"/></svg>JSON Schemas</a>
+  </div>
+  <ul class="dev-list">
+    <li>Base URL <code>https://openauthority.dev/api/v2</code>. Every response carries <code>OpenAuthority-API-Version: 2</code>; errors are JSON (<code>{"error": "…"}</code>).</li>
+    <li>Schemas are served at <code>/api/v2/schemas/&lt;name&gt;.schema.json</code>: <code>certificate</code>, <code>log-entry</code>, <code>checkpoint</code>, <code>tree-head</code>, <code>release</code>, <code>evidence</code>, <code>precheck</code> and <code>error</code>.</li>
+    <li>The unversioned <code>/api</code> paths still work but are not part of the stable contract.</li>
+  </ul>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Common tasks</h2></div>
+  <table class="endpoint-table stack-table">
+    <thead><tr><th>Task</th><th>Endpoint</th></tr></thead>
+    <tbody>
+      <tr><td data-label="Task">List CAs (active and probationary)</td><td data-label="Endpoint"><code>GET /certificates?search=&amp;page=&amp;limit=</code></td></tr>
+      <tr><td data-label="Task">One CA with its history, PEM and inclusion proof</td><td data-label="Endpoint"><code>GET /certificate/{id}</code></td></tr>
+      <tr><td data-label="Task">Check a CA before enrolling (nothing stored)</td><td data-label="Endpoint"><code>POST /precheck</code></td></tr>
+      <tr><td data-label="Task">Enroll a CA, or re-enroll it with a reissue</td><td data-label="Endpoint"><code>POST /upload</code></td></tr>
+      <tr><td data-label="Task">Download the trust store</td><td data-label="Endpoint"><code>GET /export?format=&amp;ip_scope=&amp;dnssec=&amp;purpose=</code></td></tr>
+      <tr><td data-label="Task">Latest signed tree head</td><td data-label="Endpoint"><code>GET /transparency/tree-head</code></td></tr>
+      <tr><td data-label="Task">Inclusion and consistency proofs</td><td data-label="Endpoint"><code>GET /transparency/proof/{entryId}</code>, <code>GET /transparency/consistency?oldSize=&amp;newSize=</code></td></tr>
+      <tr><td data-label="Task">Log entries, or the whole log</td><td data-label="Endpoint"><code>GET /audit-log?ca_id=</code>, <code>GET /audit/export</code></td></tr>
+      <tr><td data-label="Task">Raw DNS / RDAP evidence behind a check</td><td data-label="Endpoint"><code>GET /evidence/{sha256}</code></td></tr>
+      <tr><td data-label="Task">Feeds for a domain, or for trust store changes</td><td data-label="Endpoint"><code>GET /feeds/domain/{domain}.atom</code>, <code>GET /feeds/trust-store.json</code></td></tr>
+      <tr><td data-label="Task">Service status of the scheduled jobs</td><td data-label="Endpoint"><code>GET /health</code></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Examples</h2></div>
+  <p class="text-sm c-secondary mb-05">Check a CA certificate before enrolling it:</p>
+  <pre class="code-block" tabindex="0">curl -F certificate=@root.pem https://openauthority.dev/api/v2/precheck</pre>
+  <p class="text-sm c-secondary mt-1 mb-05">The strict trust store for p11-kit, and how many CAs it holds:</p>
+  <pre class="code-block" tabindex="0">curl -sD - -o openauthority.p11-kit \
+  "https://openauthority.dev/api/v2/export?format=p11-kit&amp;ip_scope=bounded" | grep -i x-export-certificates</pre>
+  <p class="text-sm c-secondary mt-1 mb-05">Follow CAs that can issue for your domain:</p>
+  <pre class="code-block" tabindex="0">https://openauthority.dev/api/v2/feeds/domain/example.com.atom</pre>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Limits and independent verification</h2></div>
+  <ul class="dev-list">
+    <li><strong>Rate limits:</strong> 5 uploads and 30 pre-checks an hour per address. A <code>429</code> response says when to retry in <code>Retry-After</code>.</li>
+    <li><strong>tlog mirror:</strong> the log is also published as C2SP tlog-tiles at <code>https://tlog.openauthority.dev</code>, for clients that shouldn't depend on this API (<a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/TLOG_MIRROR.md" target="_blank" rel="noopener">format</a>).</li>
+    <li><strong>Monitor:</strong> <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/README.md" target="_blank" rel="noopener"><code>oa_monitor.py</code></a> re-verifies the whole log, every anchor and the raw evidence, DNSSEC included, and checks the mirror.</li>
+    <li><strong>Releases:</strong> how to verify a trust store release is in <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/TRUST_STORE_RELEASES.md" target="_blank" rel="noopener">TRUST_STORE_RELEASES.md</a>.</li>
+  </ul>
+</div>

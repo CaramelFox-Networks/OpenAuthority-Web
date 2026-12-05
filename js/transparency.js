@@ -28,7 +28,7 @@ export async function loadTreeHead() {
   if (!box) return;
   let h;
   try {
-    h = await fetchJSON('treeHead', '/api/transparency/tree-head');
+    h = await fetchJSON('treeHead', '/api/v2/transparency/tree-head');
   } catch (e) {
     if (isAbort(e)) return;
     box.innerHTML = e.status === 404 ? failHtml('No checkpoint has been published yet.') : failHtml('Failed to load the tree head.', 'treeHead');
@@ -65,13 +65,156 @@ export function checkpointHtml(cp) {
 
   return `<div class="checkpoint">
     <div class="checkpoint-main">
-      <a class="checkpoint-id" href="/api/transparency/checkpoint/${num(cp.id)}" target="_blank" rel="noopener">#${num(cp.id)}</a>
+      <a class="checkpoint-id" href="/api/v2/transparency/checkpoint/${num(cp.id)}" target="_blank" rel="noopener">#${num(cp.id)}</a>
       <span class="checkpoint-size">${fmtNum(cp.tree_size)} entries</span>
       <span class="checkpoint-time">${timeHtml(cp.timestamp)}</span>
     </div>
     <div class="checkpoint-root"><span class="c-tertiary">root</span> <code>${shortHash(cp.root_hash, 24)}</code></div>
     <div class="anchor-badges">${badges.join('')}</div>
+    ${checkpointDetailsHtml(cp)}
   </div>`;
+}
+
+// The checkpoint's C2SP signed note and its stored consistency proof, when present
+function checkpointDetailsHtml(cp) {
+  const parts = [];
+  if (cp.note) {
+    parts.push(`<details class="cp-details"><summary>Signed note</summary>
+      <div class="fp-head"><span class="detail-label">C2SP signed note</span>${copyBtnHtml(cp.note, `signed note of checkpoint ${num(cp.id)}`)}</div>
+      <pre class="code-block" tabindex="0">${esc(cp.note)}</pre></details>`);
+  }
+  const proof = cp.consistency_proof && typeof cp.consistency_proof === 'object' ? cp.consistency_proof : null;
+  const p = proof?.proof || proof;
+  if (p && (p.oldSize || proof.from_tree_size)) {
+    const from = num(proof.from_tree_size ?? p.oldSize), to = num(proof.to_tree_size ?? p.newSize);
+    parts.push(`<details class="cp-details"><summary>Consistency proof ${fmtNum(from)} → ${fmtNum(to)}</summary>
+      <p class="kv-note">${fmtNum((p.proof || []).length)} hashes prove the tree at ${fmtNum(to)} entries extends the tree at ${fmtNum(from)}.
+      <a href="/api/v2/transparency/consistency?oldSize=${from}&newSize=${to}" target="_blank" rel="noopener">Proof JSON</a></p></details>`);
+  }
+  return parts.join('');
+}
+
+// ---- Consistency proofs between any two sizes ----
+
+export function initConsistencyForm(checkpoints = []) {
+  const form = $('#consistencyForm');
+  if (!form) return;
+  if (checkpoints.length >= 2 && !$('#oldSize').value) {
+    $('#oldSize').value = num(checkpoints[1].tree_size);
+    $('#newSize').value = num(checkpoints[0].tree_size);
+  }
+  if (form.dataset.ready) return;
+  form.dataset.ready = '1';
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const out = $('#consistencyResult');
+    const oldSize = num($('#oldSize').value), newSize = num($('#newSize').value);
+    if (!oldSize || !newSize || oldSize > newSize) {
+      out.innerHTML = errorHtml('Choose an earlier size that is no larger than the later size.');
+      return;
+    }
+    out.innerHTML = spinnerHtml('Fetching the proof...');
+    try {
+      const data = await fetchJSON('consistency', `/api/v2/transparency/consistency?oldSize=${oldSize}&newSize=${newSize}`);
+      const p = data.proof || {};
+      out.innerHTML = `<div class="message message-success"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div>
+        <div class="fw-600">The tree at ${fmtNum(p.newSize ?? newSize)} entries contains the tree at ${fmtNum(p.oldSize ?? oldSize)} entries.</div>
+        <div class="text-sm">${fmtNum((p.proof || []).length)} proof hashes link the roots <code>${shortHash(p.oldRoot, 16)}</code> → <code>${shortHash(p.newRoot, 16)}</code>.
+        <a href="/api/v2/transparency/consistency?oldSize=${oldSize}&newSize=${newSize}" target="_blank" rel="noopener">Proof JSON</a> to check it yourself.</div>
+      </div></div>`;
+    } catch (err) {
+      if (isAbort(err)) return;
+      out.innerHTML = errorHtml(err.message || 'Could not get the proof.');
+    }
+  });
+}
+
+// The verifier key for the mirror's signed notes
+export async function loadNoteKey() {
+  const box = $('#noteKey');
+  if (!box) return;
+  try {
+    const k = await fetchJSON('noteKey', '/api/v2/public-key');
+    if (!k.noteVerifierKey) return;
+    box.innerHTML = `<div class="fp-head"><span class="detail-label">Note verifier key</span>${copyBtnHtml(k.noteVerifierKey, 'note verifier key')}</div>
+      <code class="fp-value">${esc(k.noteVerifierKey)}</code>`;
+  } catch { /* optional */ }
+}
+
+// ---- Watch a domain: feed links ----
+
+export function initWatchForm() {
+  const form = $('#watchForm');
+  if (!form || form.dataset.ready) return;
+  form.dataset.ready = '1';
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const out = $('#watchResult');
+    const domain = String($('#watchDomain').value || '').trim().toLowerCase()
+      .replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/\.$/, '').replace(/^\*?\./, '');
+    if (!domain) return;
+    try {
+      const v = await fetchJSON('watchValidate', `/api/v2/validate-domain?domain=${encodeURIComponent(domain)}`);
+      if (v && v.isValid === false) {
+        out.innerHTML = errorHtml(v.error || 'That is not a valid domain name.');
+        return;
+      }
+    } catch (err) {
+      if (isAbort(err)) return;
+    }
+    const base = `${window.location.origin}/api/v2/feeds/domain/${encodeURIComponent(domain)}`;
+    out.innerHTML = `<div class="feed-links">
+      <div><span class="detail-label">Atom ${copyBtnHtml(`${base}.atom`, 'Atom feed URL')}</span><a href="${esc(`${base}.atom`)}"><code>${esc(`${base}.atom`)}</code></a></div>
+      <div><span class="detail-label">JSON Feed ${copyBtnHtml(`${base}.json`, 'JSON feed URL')}</span><a href="${esc(`${base}.json`)}"><code>${esc(`${base}.json`)}</code></a></div>
+      <p class="kv-note">Add either URL to a feed reader. It covers every CA whose permitted names reach <code>${esc(domain)}</code>, including subdomains.</p>
+    </div>`;
+  });
+}
+
+// ---- Service status (GET /api/v2/health) ----
+
+const STEP_LABELS = {
+  validate: 'CA checks', promote: 'Promotions', 'reevaluate constraints': 'Constraint re-evaluation',
+  checkpoint: 'Checkpoint signing', 'checkpoint freshness': 'Checkpoint freshness', 'publish release': 'Release publishing',
+  'retry anchors': 'Rekor and RFC 3161 anchoring', 'backfill consistency proofs': 'Consistency proofs',
+  'tlog mirror': 'tlog mirror', backup: 'Database backup', 'prune rate limits': 'Rate-limit cleanup'
+};
+const OVERDUE_HOURS = 26;   // every step runs at least daily
+
+export function healthSummary(health) {
+  const steps = Array.isArray(health?.cron) ? health.cron : [];
+  const now = Date.now();
+  const rows = steps.map(s => {
+    const last = s.lastSuccessAt ? new Date(s.lastSuccessAt).getTime() : NaN;
+    const failing = num(s.consecutiveFailures) > 0;
+    const overdue = !Number.isFinite(last) || now - last > OVERDUE_HOURS * 3600e3;
+    return { ...s, label: STEP_LABELS[s.step] || s.step, state: failing ? 'bad' : overdue ? 'warn' : 'good' };
+  });
+  const problems = rows.filter(r => r.state !== 'good').length;
+  const state = health?.status !== 'ok' ? 'bad' : rows.some(r => r.state === 'bad') ? 'bad' : problems ? 'warn' : 'good';
+  return { rows, problems, state };
+}
+
+export async function loadHealth() {
+  const box = $('#healthPanel');
+  if (!box) return;
+  let health;
+  try {
+    health = await fetchJSON('health', '/api/v2/health');
+  } catch (e) {
+    if (isAbort(e)) return;
+    box.innerHTML = failHtml('Could not load the service status.', 'health');
+    return;
+  }
+  const { rows, problems, state } = healthSummary(health);
+  const headline = state === 'good' ? 'All systems normal'
+    : `${problems} job${problems === 1 ? '' : 's'} need${problems === 1 ? 's' : ''} attention`;
+  box.innerHTML = `
+    <div class="health-head tone-${state}"><span class="status-dot" aria-hidden="true"></span><strong>${esc(headline)}</strong><span class="kv-note">checked ${timeHtml(health.timestamp)}</span></div>
+    <ul class="health-list">${rows.map(r => `
+      <li class="tone-${r.state}"><span class="status-dot" aria-hidden="true"></span><span class="health-step">${esc(r.label)}</span>
+        <span class="health-when">${r.lastSuccessAt ? `succeeded ${timeHtml(r.lastSuccessAt)}` : 'no success yet'}${num(r.consecutiveFailures) ? ` · <strong>${num(r.consecutiveFailures)} failure${num(r.consecutiveFailures) === 1 ? '' : 's'} in a row</strong>` : ''}</span></li>`).join('')}
+    </ul>`;
 }
 
 export async function loadCheckpoints() {
@@ -80,7 +223,7 @@ export async function loadCheckpoints() {
   setBusy(list, true, 'Loading checkpoints...');
   let data;
   try {
-    data = await fetchJSON('checkpoints', `/api/transparency/checkpoints?page=${num(checkpointPage)}&limit=5`);
+    data = await fetchJSON('checkpoints', `/api/v2/transparency/checkpoints?page=${num(checkpointPage)}&limit=5`);
   } catch (e) {
     if (isAbort(e)) return;
     list.innerHTML = failHtml('Failed to load checkpoints.', 'checkpoints');
@@ -88,6 +231,7 @@ export async function loadCheckpoints() {
     return;
   }
   const cps = data.checkpoints || [];
+  if (checkpointPage === 1) initConsistencyForm(cps);
   list.innerHTML = cps.length ? cps.map(checkpointHtml).join('') : '<div class="empty-state"><p>No checkpoints yet.</p></div>';
   renderPagination('checkpointPagination', checkpointPage, num(data.pagination?.totalPages) || 1, p => {
     checkpointPage = p;
@@ -106,7 +250,7 @@ export async function loadAuditLog() {
 
   let data;
   try {
-    data = await fetchJSON('audit', `/api/audit?page=${num(auditPage)}&limit=${filtering ? 100 : 10}${logFilter.ca ? `&ca_id=${num(logFilter.ca)}` : ''}`);
+    data = await fetchJSON('audit', `/api/v2/audit-log?page=${num(auditPage)}&limit=${filtering ? 100 : 10}${logFilter.ca ? `&ca_id=${num(logFilter.ca)}` : ''}`);
   } catch (e) {
     if (isAbort(e)) return;
     log.innerHTML = failHtml('Failed to load the log.', 'audit');
@@ -158,7 +302,7 @@ export async function verifyAuditLog() {
   try {
     // A failed verification may come back with an error status but still
     // carry a summary worth showing, so accept error statuses with a body.
-    data = await fetchJSON('verify', '/api/audit/verify', { allowErrorStatus: true });
+    data = await fetchJSON('verify', '/api/v2/transparency/verify', { allowErrorStatus: true, method: 'POST' });
   } catch (e) {
     if (isAbort(e)) return;
     div.innerHTML = errorHtml(`Verification failed: ${e.message}`);

@@ -13,9 +13,11 @@
 import { findCertificate, loadCertificates, scheduleCertSearch, searchCertificates } from './certificates.js';
 import { closeCertModal, downloadCurrentPem, isModalOpen, loadCertificateDetails, openCertModal, trapModalFocus } from './dialog.js';
 import { checkDnsRecord, renderDnsRecord } from './enroll.js';
+import { toggleFaqItem } from './faq.js';
+import { cycleTheme } from './theme.js';
 import { applyExportFilter, exportFilter, loadExportPreview, loadReleaseInfo } from './export.js';
 import { loadPartial, navigateTo, partialCache, prefetchPartial, setNavOpen, validTabs } from './router.js';
-import { loadAuditLog, loadCheckpoints, loadTreeHead, verifyAuditLog } from './transparency.js';
+import { loadAuditLog, loadCheckpoints, loadHealth, loadTreeHead, verifyAuditLog } from './transparency.js';
 import { $, $$, cssToken } from './util.js';
 // ============================================
 // EVENT DELEGATION
@@ -32,6 +34,12 @@ document.addEventListener('click', e => {
 
   // Close the mobile menu when tapping outside the header
   if (!e.target.closest('.site-header')) setNavOpen(false);
+
+  // Theme switch
+  if (e.target.closest('#themeToggle')) {
+    cycleTheme();
+    return;
+  }
 
   // Copy buttons
   const copyBtn = e.target.closest('[data-copy]');
@@ -83,16 +91,7 @@ document.addEventListener('click', e => {
   // FAQ accordion
   const faqQ = e.target.closest('.faq-question');
   if (faqQ) {
-    const item = faqQ.parentElement;
-    const wasOpen = item.classList.contains('open');
-    $$('.faq-item').forEach(i => {
-      i.classList.remove('open');
-      i.querySelector('.faq-question')?.setAttribute('aria-expanded', 'false');
-    });
-    if (!wasOpen) {
-      item.classList.add('open');
-      faqQ.setAttribute('aria-expanded', 'true');
-    }
+    toggleFaqItem(faqQ);
     return;
   }
 
@@ -164,6 +163,7 @@ export function retryLoad(key) {
     audit: loadAuditLog,
     release: loadReleaseInfo,
     exportPreview: loadExportPreview,
+    health: loadHealth,
     detail: () => loadCertificateDetails(arg),
     partial: () => {
       if (!validTabs.includes(arg)) return;

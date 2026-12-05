@@ -1,14 +1,24 @@
+<div class="card" id="serviceStatus">
+  <div class="card-header">
+    <h1 class="card-title">Transparency</h1>
+    <p class="card-description">Everything OpenAuthority decides is public and checkable. Service status comes from the scheduled jobs that verify CAs, sign checkpoints, publish releases and back up the database.</p>
+  </div>
+  <div id="healthPanel" aria-live="polite"><div class="loading"><div class="spinner"></div>Loading service status...</div></div>
+</div>
+
 <div class="card">
   <div class="card-header">
-    <h1 class="card-title">Transparency log</h1>
+    <h2 class="card-title">Transparency log</h2>
     <p class="card-description">Every verification and status change is appended to an RFC 6962 Merkle tree. Signed checkpoints of the tree are anchored in Sigstore Rekor and with an RFC 3161 timestamp authority.</p>
   </div>
   <div id="treeHead" class="kv-grid" aria-live="polite"><div class="loading"><div class="spinner"></div>Loading tree head...</div></div>
   <div class="export-actions mt-1">
     <button class="btn btn-secondary" id="verifyAuditBtn"><svg class="icon-sm" aria-hidden="true"><use href="#i-check"/></svg>Run integrity check</button>
-    <a href="/api/transparency/public-key" class="btn btn-secondary" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-lock"/></svg>Signing key</a>
-    <a href="/api/transparency/tree-head" class="btn btn-secondary" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-code"/></svg>Tree head JSON</a>
+    <a href="/api/v2/transparency/public-key" class="btn btn-secondary" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-lock"/></svg>Signing key</a>
+    <a href="/api/v2/transparency/tree-head" class="btn btn-secondary" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-code"/></svg>Tree head JSON</a>
   </div>
+  <p class="text-sm c-secondary mt-1">The log is also published as <a href="https://github.com/C2SP/C2SP/blob/main/tlog-tiles.md" target="_blank" rel="noopener">C2SP tlog-tiles</a> at <a href="https://tlog.openauthority.dev/checkpoint" target="_blank" rel="noopener"><code>tlog.openauthority.dev</code></a>, so monitors and other tlog clients can follow it without this API. Its checkpoints are signed notes, verifiable with the note key below.</p>
+  <div id="noteKey" class="mt-05"></div>
   <div id="auditVerifyResult" class="mt-1" aria-live="polite"></div>
 </div>
 
@@ -19,6 +29,24 @@
   </div>
   <div id="checkpointList" class="checkpoint-list"><div class="loading"><div class="spinner"></div>Loading checkpoints...</div></div>
   <div id="checkpointPagination" class="pagination"></div>
+
+  <div class="section-header mt-1"><h3 class="subsection-title">Prove the log only grew</h3><p>A consistency proof shows that the tree at the later size contains the earlier tree unchanged (RFC 6962), so no entry was altered or removed in between.</p></div>
+  <form class="proof-form" id="consistencyForm">
+    <label class="field"><span class="field-name">Earlier size</span><input class="search-input plain" id="oldSize" type="number" min="1" inputmode="numeric" required></label>
+    <label class="field"><span class="field-name">Later size</span><input class="search-input plain" id="newSize" type="number" min="1" inputmode="numeric" required></label>
+    <button type="submit" class="btn btn-secondary">Get proof</button>
+  </form>
+  <div id="consistencyResult" aria-live="polite"></div>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Watch a domain</h2><p class="card-description">Get a feed of every enrollment and status change of any CA whose permitted names reach a domain, so you would notice a CA you didn't expect.</p></div>
+  <form class="proof-form" id="watchForm">
+    <label class="field field-wide"><span class="field-name">Domain</span><input class="search-input plain" id="watchDomain" type="text" placeholder="example.com" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" required></label>
+    <button type="submit" class="btn btn-secondary">Get feed links</button>
+  </form>
+  <div id="watchResult" aria-live="polite"></div>
+  <p class="text-sm c-secondary mt-1">Trust store changes have a feed too, listing the CAs each release added and removed: <a href="/api/v2/feeds/trust-store.atom">Atom</a> · <a href="/api/v2/feeds/trust-store.json">JSON</a>.</p>
 </div>
 
 <div class="card">
@@ -27,8 +55,8 @@
     <p class="card-description">DNS and RDAP checks, with the raw evidence behind each one, and every enrollment, promotion, revocation and expiry.</p>
   </div>
   <div class="export-actions mb-1">
-    <a href="/api/audit/export?format=json" class="btn btn-secondary"><svg class="icon-sm" aria-hidden="true"><use href="#i-download"/></svg>Export JSON</a>
-    <a href="/api/audit/export?format=csv" class="btn btn-secondary"><svg class="icon-sm" aria-hidden="true"><use href="#i-doc"/></svg>Export CSV</a>
+    <a href="/api/v2/audit/export?format=json" class="btn btn-secondary"><svg class="icon-sm" aria-hidden="true"><use href="#i-download"/></svg>Export JSON</a>
+    <a href="/api/v2/audit/export?format=csv" class="btn btn-secondary"><svg class="icon-sm" aria-hidden="true"><use href="#i-doc"/></svg>Export CSV</a>
   </div>
   <div class="log-filters">
     <label class="field"><span class="field-name">CA</span>
@@ -49,9 +77,10 @@
 <div class="card">
   <div class="card-header"><h2 class="card-title">Verify it yourself</h2><p class="card-description">The integrity check above is the operator checking itself. Independent verification is what counts.</p></div>
   <ol class="verify-steps">
-    <li>Download the full log with <a href="/api/audit/export?format=json">Export JSON</a>. Each entry's leaf hash is <code>SHA-256(0x00 || JCS(entry))</code>, using RFC 8785 canonical JSON.</li>
-    <li>Rebuild the RFC 6962 tree and compare its root with every checkpoint. Check each checkpoint's ECDSA P-256 signature with the <a href="/api/transparency/public-key" target="_blank" rel="noopener">signing key</a>, and its chain to the previous one.</li>
+    <li>Download the full log with <a href="/api/v2/audit/export?format=json">Export JSON</a>. Each entry's leaf hash is <code>SHA-256(0x00 || JCS(entry))</code>, using RFC 8785 canonical JSON.</li>
+    <li>Rebuild the RFC 6962 tree and compare its root with every checkpoint. Check each checkpoint's ECDSA P-256 signature with the <a href="/api/v2/transparency/public-key" target="_blank" rel="noopener">signing key</a>, and its chain to the previous one.</li>
     <li>Look up each checkpoint's Rekor entry and confirm it records the same checkpoint hash.</li>
+    <li>Follow the static mirror at <code>tlog.openauthority.dev</code> with any C2SP tlog client, or check it with the monitor's <code>oa_tiles.py</code> (<a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/TLOG_MIRROR.md" target="_blank" rel="noopener">mirror format</a>).</li>
     <li>Or run the <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/README.md" target="_blank" rel="noopener">independent monitor</a>, which does all of this, re-checks the raw DNS and RDAP evidence, and validates DNSSEC to the root.</li>
   </ol>
 </div>

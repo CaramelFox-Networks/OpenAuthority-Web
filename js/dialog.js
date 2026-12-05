@@ -111,8 +111,37 @@ export function identityRowHtml(label, value) {
   return `<div class="id-row"><div class="detail-label">${esc(label)} ${copyBtnHtml(value, label)}</div><div class="detail-value mono">${esc(value)}</div></div>`;
 }
 
+// Re-enrollment: a reissued certificate (same key, narrower constraints) replaces a CA and keeps its history
+export function reenrollmentHtml(c, log) {
+  if (c.superseded_by) {
+    const when = log.find(l => l.check_type === 'certificate_superseded' && num(l.ca_id) === num(c.id))?.checked_at;
+    return `<div class="message message-info"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><div>
+      <div class="fw-600">This certificate was replaced${when ? ` on ${fmtDate(when)}` : ''}.</div>
+      <div class="text-sm">Its CA re-enrolled with a reissued certificate (same key, narrower or equal constraints), now <a href="#ca/${num(c.superseded_by)}" data-id="${num(c.superseded_by)}">CA #${num(c.superseded_by)}</a>. This one is no longer checked or exported.</div>
+    </div></div>`;
+  }
+  if (c.reenrolled_from) {
+    const when = log.find(l => l.check_type === 'certificate_reenrolled' && num(l.ca_id) === num(c.id))?.checked_at;
+    return `<div class="message message-info"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><div>
+      <div class="fw-600">Re-enrolled from <a href="#ca/${num(c.reenrolled_from)}" data-id="${num(c.reenrolled_from)}">CA #${num(c.reenrolled_from)}</a>${when ? ` on ${fmtDate(when)}` : ''}.</div>
+      <div class="text-sm">The CA replaced its certificate with a reissue using the same key. Its status, probation progress and history carried over; entries from the previous certificate are marked below.</div>
+    </div></div>`;
+  }
+  return '';
+}
+
+// Feeds a domain owner can follow: every CA whose permitted names reach the domain
+export function domainFeedsHtml(c) {
+  const domains = [...new Set((c.name_constraints_dns || [])
+    .map(d => String(d).trim().toLowerCase().replace(/^\*?\./, ''))
+    .filter(d => d && !/[^a-z0-9.-]/.test(d)))];
+  if (!domains.length) return '';
+  return `<p class="constraint-note">Follow changes for ${domains.map(d =>
+    `<code>${esc(d)}</code> (<a href="/api/v2/feeds/domain/${encodeURIComponent(d)}.atom">Atom</a> · <a href="/api/v2/feeds/domain/${encodeURIComponent(d)}.json">JSON</a>)`).join(', ')}: every enrollment and status change of any CA that reaches the domain.</p>`;
+}
+
 export function ipScopeNoteHtml(c) {
-  const why = '<a href="#faq" data-switch-tab="faq">Why IP addresses are treated differently</a>';
+  const why = '<a href="#faq?q=ip-addresses">Why IP addresses are treated differently</a>';
   const scope = c.ip_scope || ((c.name_constraints_ip || []).length ? 'permitted' : 'unconstrained');
   if (scope === 'excluded') return '<p class="constraint-note">All IP addresses are excluded, so this CA can’t issue certificates for any IP address.</p>';
   if (scope === 'permitted') return '<p class="constraint-note">This CA may issue only for the IP ranges listed, each verified through RDAP.</p>';
@@ -129,7 +158,7 @@ export async function loadCertificateDetails(id) {
 
   let c;
   try {
-    c = await fetchJSON('certDetail', `/api/certificate/${encodeURIComponent(id)}`);
+    c = await fetchJSON('certDetail', `/api/v2/certificate/${encodeURIComponent(id)}`);
   } catch (e) {
     if (isAbort(e)) return;
     content.innerHTML = e.status === 404 ? errorHtml('This certificate was not found.') : failHtml(`Failed to load certificate: ${e.message}`, `detail:${num(id)}`);
@@ -150,6 +179,7 @@ export async function loadCertificateDetails(id) {
 
   const health = healthBadges(c);
   content.innerHTML = `
+    ${reenrollmentHtml(c, log)}
     <div class="cert-badges dialog-badges"><span class="badge-slot" id="dialogReleaseBadges"></span>${health.join('')}</div>
     <div class="detail-grid">
       <div class="detail-item"><div class="detail-label">Status</div><div class="detail-value"><span class="status-badge status-${cssToken(c.status)}">${esc(c.status)}</span></div></div>
@@ -173,6 +203,7 @@ export async function loadCertificateDetails(id) {
       <div class="cert-constraints-label">Name Constraints</div>
       <div class="constraint-tags">${constraintTagsHtml(c)}</div>
       ${ipScopeNoteHtml(c)}
+      ${domainFeedsHtml(c)}
     </div>
     <div class="modal-section-title">DNSSEC <span id="dnssecTitleBadge"></span></div>
     <div id="dnssecInfo" class="mb-15">${spinnerHtml('Reading DNS check evidence...')}</div>
@@ -187,13 +218,13 @@ export async function loadCertificateDetails(id) {
     </div>
     <div class="export-actions mb-15">
       ${c.pem_data ? '<button type="button" class="btn btn-secondary" id="downloadPemBtn"><svg class="icon-sm" aria-hidden="true"><use href="#i-download"/></svg>Download certificate</button>' : ''}
-      <a class="btn btn-secondary" href="/api/certificate/${num(c.id)}" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-code"/></svg>Raw JSON</a>
+      <a class="btn btn-secondary" href="/api/v2/certificate/${num(c.id)}" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-code"/></svg>Raw JSON</a>
     </div>
     ${proof ? `
       <div class="proof-box mb-15">
         <div class="modal-section-title">In the transparency log</div>
         <p class="text-sm c-secondary">The enrollment entry is leaf <strong>#${fmtNum(proof.leafIndex)}</strong> of a ${fmtNum(proof.treeSize)}-entry tree, proven by ${fmtNum((proof.siblings || []).length)} sibling hashes up to root <code>${shortHash(proof.root, 16)}</code>.</p>
-        ${addedEntry ? `<a class="text-sm" href="/api/transparency/proof/${num(addedEntry.id)}" target="_blank" rel="noopener">View inclusion proof ↗</a>` : ''}
+        ${addedEntry ? `<a class="text-sm" href="/api/v2/transparency/proof/${num(addedEntry.id)}" target="_blank" rel="noopener">View inclusion proof ↗</a>` : ''}
       </div>` : ''}
     <div class="modal-section-title">History</div>
     <div class="table-wrapper">
@@ -248,10 +279,11 @@ export function renderAuditPage() {
   }
 
   const start = (currentPage - 1) * perPage;
+  const ownId = num(currentCert?.id);
   tbody.innerHTML = logs.slice(start, start + perPage).map(l => `
-    <tr>
+    <tr${ownId && num(l.ca_id) !== ownId ? ' class="prev-cert"' : ''}>
       <td data-label="Time">${fmtDateTime(l.checked_at)}</td>
-      <td data-label="Event">${eventLabelHtml(l)}</td>
+      <td data-label="Event">${eventLabelHtml(l)}${ownId && num(l.ca_id) !== ownId ? `<div class="cell-note">Previous certificate (<a href="#ca/${num(l.ca_id)}" data-id="${num(l.ca_id)}">CA #${num(l.ca_id)}</a>)</div>` : ''}</td>
       <td data-label="Target" class="cell-target">${entryTargetHtml(l)}</td>
       <td data-label="Result">${eventResultHtml(l)}</td>
       <td data-label="Log">${entryLinksHtml(l)}</td>

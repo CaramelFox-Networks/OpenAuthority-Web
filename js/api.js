@@ -10,7 +10,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { spinnerHtml } from './util.js';
+import { num, spinnerHtml } from './util.js';
 // ============================================
 // REQUESTS
 // ============================================
@@ -38,9 +38,9 @@ export function finishRequest(key, ctrl) {
   if (controllers[key] === ctrl) delete controllers[key];
 }
 
-export async function fetchJSON(key, url, { allowErrorStatus = false } = {}) {
+export async function fetchJSON(key, url, { allowErrorStatus = false, method = 'GET' } = {}) {
   const ctrl = startRequest(key);
-  const res = await fetch(url, { signal: ctrl.signal });
+  const res = await fetch(url, { method, signal: ctrl.signal });
   let data = null;
   try { data = await res.json(); } catch (e) { if (isAbort(e)) throw e; }
   finishRequest(key, ctrl);
@@ -69,3 +69,27 @@ export function setBusy(el, busy, loadingText = 'Loading...') {
 }
 
 export const whenIdle = cb => (window.requestIdleCallback || (f => setTimeout(f, 1200)))(cb);
+
+// Every CA matching `search`, following pagination (the API returns at most 100 a page).
+// Cached for the page's life; a failed fetch can be retried.
+const allCertsCache = new Map();
+export function fetchAllCertificates(search = '') {
+  if (!allCertsCache.has(search)) {
+    const p = (async () => {
+      const all = [];
+      for (let page = 1; page <= 100; page++) {
+        const params = new URLSearchParams({ page, limit: 100 });
+        if (search) params.set('search', search);
+        const res = await fetch('/api/v2/certificates?' + params);
+        if (!res.ok) throw new Error(`Request failed (${res.status})`);
+        const data = await res.json();
+        all.push(...(data.certificates || []));
+        if (page >= num(data.pagination?.totalPages)) break;
+      }
+      return all;
+    })();
+    p.catch(() => allCertsCache.delete(search));
+    allCertsCache.set(search, p);
+  }
+  return allCertsCache.get(search);
+}
