@@ -41,30 +41,39 @@ export function fetchEvidence(hash) {
   return evidenceCache.get(hash);
 }
 
+const emptyRelease = () => ({ loaded: false, releaseId: null, releaseFormat: 0, certs: [], map: new Map(), included: new Set(), excluded: new Map() });
+
+// Index a release: certs is its CA list, excluded the active CAs it left out
+function indexRelease({ releaseId, releaseFormat, certs, excluded }) {
+  const map = new Map();       // CA id -> dnssec, since release format 3
+  const included = new Set();  // CA ids in the release
+  const left = new Map();      // CA id -> reason an active CA was left out
+  for (const c of certs) {
+    included.add(String(c.ca_id));
+    if (c?.dnssec?.status) map.set(String(c.ca_id), c.dnssec);
+  }
+  for (const x of excluded) left.set(String(x.ca_id), x.reason || '');
+  return { loaded: true, releaseId: releaseId ?? null, releaseFormat: num(releaseFormat), certs, map, included, excluded: left };
+}
+
+// The current release, from the light summary (no PEMs or evidence). Falls back
+// to the full signed release on an API without the summary.
 export function releaseInfo() {
   if (!releaseInfoPromise) {
-    releaseInfoPromise = fetch('/api/v2/export?format=json')
+    releaseInfoPromise = fetch('/api/v2/release/summary')
       .then(r => (r.ok ? r.json() : null))
-      .then(d => {
-        const map = new Map();       // CA id -> dnssec, since release format 3
-        const included = new Set();  // CA ids in the release
-        const excluded = new Map();  // CA id -> reason an active CA was left out
-        for (const c of d?.manifest?.certificates || []) {
-          included.add(String(c.ca_id));
-          if (c?.dnssec?.status) map.set(String(c.ca_id), c.dnssec);
-        }
-        for (const x of d?._meta?.excluded || d?.release?.excluded || []) {
-          excluded.set(String(x.ca_id), x.reason || '');
-        }
-        return {
-          loaded: !!d?.manifest,
-          releaseId: d?.release?.id ?? d?.manifest?.release_id ?? null,
-          releaseFormat: num(d?.manifest?.release_format),
-          certs: d?.manifest?.certificates || [],
-          map, included, excluded
-        };
-      })
-      .catch(() => ({ loaded: false, releaseId: null, releaseFormat: 0, certs: [], map: new Map(), included: new Set(), excluded: new Map() }));
+      .catch(() => null)
+      .then(s => s?.release && Array.isArray(s.certificates)
+        ? indexRelease({ releaseId: s.release.id, releaseFormat: s.release.release_format, certs: s.certificates, excluded: s.excluded || [] })
+        : fetch('/api/v2/export?format=json')
+          .then(r => (r.ok ? r.json() : null))
+          .then(d => d?.manifest ? indexRelease({
+            releaseId: d.release?.id ?? d.manifest.release_id,
+            releaseFormat: d.manifest.release_format,
+            certs: d.manifest.certificates || [],
+            excluded: d._meta?.excluded || d.release?.excluded || []
+          }) : emptyRelease()))
+      .catch(emptyRelease);
   }
   return releaseInfoPromise;
 }
@@ -114,16 +123,25 @@ export function summarize(domains, source, release) {
   };
 }
 
-// DNSSEC status of a CA. `logs` (newest first) can be passed when already loaded.
-export function caDnssec(caId, logs) {
+// DNSSEC status of a CA. `logs` (newest first) can be passed when already loaded;
+// `names` are its permitted DNS names, for when the release lists no domains.
+export function caDnssec(caId, logs, names = []) {
   const key = String(num(caId));
   if (!logs && caDnssecCache.has(key)) return caDnssecCache.get(key);
   const p = (async () => {
     const { releaseId, map } = await releaseInfo();
     const fromRelease = map.get(key);
     if (fromRelease && !logs) {
-      const domains = (fromRelease.domains || []).map(d => ({ domain: d.domain, status: d.status }));
-      return { ...summarize(domains, 'release', fromRelease), releaseId };
+      // The full release lists each domain; the summary only the overall status,
+      // which is enough when every domain is proven
+      if (fromRelease.domains) {
+        const domains = fromRelease.domains.map(d => ({ domain: d.domain, status: d.status }));
+        return { ...summarize(domains, 'release', fromRelease), releaseId };
+      }
+      if (fromRelease.status === 'proven' && names.length) {
+        const domains = names.map(n => ({ domain: String(n).replace(/^\./, ''), status: 'proven' }));
+        return { ...summarize(domains, 'release', fromRelease), releaseId };
+      }
     }
     let entries = logs;
     if (!entries) {

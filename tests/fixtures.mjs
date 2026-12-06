@@ -53,6 +53,7 @@ export const LOG = [
   entry(1, 'dns', 'healthy.example', true, `Verified [evidence sha256:${EVIDENCE(1)}]`, 1),
   entry(3, 'dns', 'failing.example', false, `TXT record not found at 2 of 3 resolvers [evidence sha256:${EVIDENCE(2)}]`, 2),
   entry(1, 'whois', '192.0.2.0/24', true, `Verified [evidence sha256:${EVIDENCE(3)}]`, 3),
+  entry(2, 'dns', CAS[1].name_constraints_dns[0], true, `Verified [evidence sha256:${EVIDENCE(5)}]`, 3.5),
   entry(2, 'certificate_promoted', CAS[1].subject, true, 'Certificate promoted from probationary to active', 4),
   entry(6, 'certificate_revoked', CAS[5].subject, false, `Revoked after 3 consecutive failures ${XSS}`, 5),
   entry(5, 'certificate_added', CAS[4].subject, true, 'Certificate added to trust store', 6),
@@ -66,7 +67,8 @@ export const EVIDENCE_DOCS = {
   [EVIDENCE(1)]: { dnssec: { status: 'proven', detail: '_openauthority.healthy.example signed by healthy.example' } },
   [EVIDENCE(2)]: { dnssec: { status: 'unsigned' } },
   [EVIDENCE(3)]: { type: 'rdap' },
-  [EVIDENCE(4)]: { dnssec: { status: 'proven', detail: '_openauthority.probe.example signed by probe.example' } }
+  [EVIDENCE(4)]: { dnssec: { status: 'proven', detail: '_openauthority.probe.example signed by probe.example' } },
+  [EVIDENCE(5)]: { dnssec: { status: 'unsigned' } }
 };
 
 export const TREE_HEAD = {

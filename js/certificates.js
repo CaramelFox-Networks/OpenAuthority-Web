@@ -176,7 +176,7 @@ export async function loadCertificates() {
   } else {
     list.innerHTML = certs.map(certItemHtml).join('');
     // DNSSEC badges arrive separately, from each CA's latest DNS check evidence
-    certs.forEach(c => Promise.all([caDnssec(c.id), releaseInfo()]).then(([d, release]) => {
+    certs.forEach(c => Promise.all([caDnssec(c.id, null, c.name_constraints_dns || []), releaseInfo()]).then(([d, release]) => {
       const slot = list.querySelector(`[data-release-slot="${num(c.id)}"]`);
       if (slot) slot.innerHTML = releaseBadges(c, d, release).join('');
     }).catch(() => {}));

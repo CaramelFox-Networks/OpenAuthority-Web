@@ -128,7 +128,7 @@ test('transparency: tree head, checkpoints, labelled log entries', async ({ page
   await open(page, 'audit');
   await expect(page.locator('#treeHead')).toContainText('1,234');
   await expect(page.locator('.checkpoint').nth(1)).toContainText('Rekor');
-  await expect(page.locator('#auditLog tbody tr')).toHaveCount(LOG.length);
+  await expect(page.locator('#auditLog tbody tr')).toHaveCount(Math.min(LOG.length, 10)); // one page
   await expect(page.locator('#auditLog')).toContainText('Promoted to active');
   await expect(page.locator('#auditLog')).toContainText('TXT record not found');
   await page.click('#verifyAuditBtn');

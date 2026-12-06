@@ -16,7 +16,7 @@ All calls go to the stable, documented API at `/api/v2` (OpenAPI document at `/a
 |---|---|---|
 | Home | What OpenAuthority is; live log size, last checkpoint, CA count | `transparency/tree-head`, `certificates` |
 | Enroll CA | Upload a CA; fingerprint and DNS TXT record computed in the browser; optional DNS check against two public resolvers; a full pre-check of every upload check, with fixes; re-enrollment of reissued certificates | `precheck`, `upload`, `validate-domain`, Cloudflare and Google DNS-over-HTTPS |
-| Trust Store | Every active and probationary CA with badges, a status filter and sorting (`#certificates?status=&sort=`); a dialog per CA (`#ca/<id>`) with re-enrollment history and domain feeds | `certificates`, `certificate/<id>`, `evidence/<sha256>`, `audit-log?ca_id=` |
+| Trust Store | Every active and probationary CA with badges, a status filter and sorting (`#certificates?status=&sort=`); a dialog per CA (`#ca/<id>`) with re-enrollment history and domain feeds | `certificates`, `certificate/<id>`, `release/summary`, `evidence/<sha256>`, `audit-log?ca_id=` |
 | Transparency | Service status of the scheduled jobs; signed tree head; checkpoints with Rekor, RFC 3161, signed notes and consistency proofs; a consistency-proof tool; the tlog mirror; domain feeds; log entries filterable by CA and type (`#audit?ca=&type=`) | `health`, `transparency/*`, `public-key`, `audit-log`, `feeds/*` |
 | Evidence | `#evidence/<sha256>`: a readable view of the DNS or RDAP evidence behind a check. The SHA-256 is checked in the browser, DNS answers and the DNSSEC chain are decoded from the recorded wire bytes (`js/dnswire.js`), and the raw JSON is one click away | `evidence/<sha256>` |
 | Export | The current signed release; how strict the export is; downloads in every format; the trust store feed | `export?format=…&ip_scope=…&dnssec=…&purpose=…` |
@@ -27,9 +27,9 @@ The footer shows a service status dot from `health`, and the header has a light/
 (remembered per browser; `js/theme-init.js` applies it before the page renders).
 
 Badges are derived from the certificate API (`ip_scope`, `key`, `last_success_at`, `consecutive_failures`) and the
-signed release (`dnssec`, excluded CAs). Each appears only when its data is present. The release is currently read
-from `export?format=json`, which includes every CA's evidence; a lighter release summary in the API would make the
-Trust Store cheaper to load as the store grows.
+signed release (`dnssec`, excluded CAs). Each appears only when its data is present. The release is read from
+`release/summary`, a light view of the signed release without PEMs or evidence (with `export?format=json` as a
+fallback); per-domain DNSSEC detail comes from each CA's check evidence when a CA is not fully proven.
 
 ## How it's built
 

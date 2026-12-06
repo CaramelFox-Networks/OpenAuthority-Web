@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const SCHEMA_NAMES = ['certificate', 'checkpoint', 'error', 'evidence', 'log-entry', 'precheck', 'release', 'tree-head'];
+export const SCHEMA_NAMES = ['certificate', 'checkpoint', 'error', 'evidence', 'log-entry', 'precheck', 'release', 'release-summary', 'tree-head'];
 export const VENDORED_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'schemas');
 
 export function vendoredSchemas() {
@@ -96,7 +96,24 @@ export async function runContract(get, validate, { full = false, precheckFile = 
       ...(d.cron || []).flatMap(s => missing(s, ['step', 'lastSuccessAt', 'consecutiveFailures'], `cron step ${s.step}`))];
   });
 
+  await check('GET /release/summary', async () => {
+    const r = await get('/api/v2/release/summary');
+    if (r.status !== 200) return [`status ${r.status}`];
+    return validate('release-summary', await r.json());
+  });
+
   if (!full) return results;
+
+  await check('release summary matches the signed release', async () => {
+    const s = await (await get('/api/v2/release/summary')).json();
+    const d = await (await get('/api/v2/export?format=json&ip_scope=any')).json();
+    const ids = list => (list || []).map(c => c.ca_id).sort((a, b) => a - b).join(',');
+    const problems = [];
+    if (s.release?.id !== d.release?.id) problems.push(`release id ${s.release?.id} vs ${d.release?.id} (a release may have been published in between)`);
+    if (s.release?.contentHash !== d.manifest?.contentHash) problems.push('contentHash differs from the signed manifest');
+    if (ids(s.certificates) !== ids(d.manifest?.certificates)) problems.push(`CA ids ${ids(s.certificates)} vs ${ids(d.manifest?.certificates)}`);
+    return problems;
+  });
 
   await check('GET /export?format=json (release)', async () => {
     const d = await (await get('/api/v2/export?format=json&ip_scope=any')).json();
