@@ -36,8 +36,10 @@ fallback); per-domain DNSSEC detail comes from each CA's check evidence when a C
 No framework and no build step: the files in this repository are served as they are.
 
 ```
-index.html          page shell: header, home page, footer, certificate dialog
-partials/*.html     the other tabs, fetched on first visit (and prefetched when idle)
+index.html          page shell: header, home page, footer, certificate dialog;
+                    a modulepreload link for every module (a test checks the list)
+partials/*.html     the other tabs, fetched as partials/<name> on first visit (and prefetched
+                    when idle); Cloudflare Pages serves them without the .html
 js/main.js          entry point, loaded with <script type="module">
 js/theme-init.js    classic script in <head> that applies the saved theme early
 js/*.js             one module per area (router, events, certificates, transparency,

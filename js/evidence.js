@@ -19,7 +19,7 @@ import { startRequest, finishRequest, isAbort } from './api.js';
 import { dnssecState } from './dnssec.js';
 import { DNSSEC_ALGORITHMS, decodeDnsMessage } from './dnswire.js';
 import { parseHash } from './router.js';
-import { $, copyBtnHtml, errorHtml, esc, failHtml, fmtDateTime, spinnerHtml, timeHtml } from './util.js';
+import { $, copyBtnHtml, errorHtml, esc, extractCN, failHtml, fmtDateTime, fmtNum, num, shortHash, spinnerHtml, timeHtml } from './util.js';
 
 let shownHash = null;
 
@@ -33,6 +33,14 @@ export function evidenceHashFromHash() {
   return isHash(h) ? h : null;
 }
 
+// The log entry the visitor came from, when the link carries it (#evidence/<sha256>?entry=<id>&ca=<id>)
+function entryFromHash() {
+  const params = parseHash().params;
+  const id = /^\d{1,12}$/.test(params.get('entry') || '') ? params.get('entry') : null;
+  const ca = /^\d{1,12}$/.test(params.get('ca') || '') ? params.get('ca') : null;
+  return id ? { id, ca } : null;
+}
+
 export function loadEvidenceFromHash({ force = false } = {}) {
   const hash = evidenceHashFromHash();
   if (!hash) {
@@ -40,8 +48,10 @@ export function loadEvidenceFromHash({ force = false } = {}) {
     if (box) box.innerHTML = errorHtml('That is not an evidence address. Evidence is identified by a 64-character SHA-256.');
     return;
   }
-  if (hash === shownHash && !force) return;
-  loadEvidence(hash);
+  const entry = entryFromHash();
+  const key = `${hash}:${entry?.id || ''}`;
+  if (key === shownHash && !force) return;
+  loadEvidence(hash, entry);
 }
 
 async function sha256Hex(bytes) {
@@ -49,10 +59,10 @@ async function sha256Hex(bytes) {
   return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function loadEvidence(hash) {
+export async function loadEvidence(hash, entry = null) {
   const box = $('#evidenceView');
   if (!box) return;
-  shownHash = hash;
+  shownHash = `${hash}:${entry?.id || ''}`;
   box.innerHTML = spinnerHtml('Loading evidence...');
   const ctrl = startRequest('evidence');
   let bytes, status;
@@ -87,7 +97,28 @@ export async function loadEvidence(hash) {
   const body = doc?.type === 'openauthority-dns-evidence' ? dnsEvidenceHtml(doc)
     : doc?.type === 'openauthority-rdap-evidence' ? rdapEvidenceHtml(doc)
     : `<p class="text-sm c-secondary">Unrecognised evidence type <code>${esc(doc?.type)}</code>; the raw document is below.</p>${rawHtml(doc)}`;
-  box.innerHTML = headerHtml(hash, doc) + integrityHtml(hash, computed) + body;
+  box.innerHTML = headerHtml(hash, doc) + integrityHtml(hash, computed) + (entry ? '<div id="evidenceEntry" class="evidence-entry"></div>' : '') + body;
+  if (entry) loadEntryContext(entry, shownHash);
+}
+
+// Which log entry commits to this evidence, and its inclusion proof in the current tree
+async function loadEntryContext(entry, key) {
+  const get = url => fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  const [proof, ca] = await Promise.all([
+    get(`/api/v2/transparency/proof/${num(entry.id)}`),
+    entry.ca ? get(`/api/v2/certificate/${num(entry.ca)}`) : null
+  ]);
+  const slot = $('#evidenceEntry');
+  if (!slot || shownHash !== key) return;
+  const p = proof?.proof;
+  const caLink = entry.ca
+    ? ` for <a href="#ca/${num(entry.ca)}" data-id="${num(entry.ca)}">${ca?.subject ? esc(extractCN(ca.subject)) : `CA #${num(entry.ca)}`}</a>`
+    : '';
+  slot.innerHTML = `<div class="detail-label">In the transparency log</div>
+    <p class="text-sm">Recorded as log entry <strong>${num(entry.id)}</strong>${caLink}.${entry.ca ? ` <a href="#audit?ca=${num(entry.ca)}">All of its log entries</a>` : ''}</p>
+    ${p ? `<p class="text-sm c-secondary">The entry is leaf <strong>#${fmtNum(p.leafIndex)}</strong> of the current ${fmtNum(p.treeSize)}-entry tree, proven by ${fmtNum((p.siblings || []).length)} sibling hashes up to root <code>${shortHash(p.root, 16)}</code>. Its details commit to this evidence by the SHA-256 above.</p>
+      <a class="text-sm" href="/api/v2/transparency/proof/${num(entry.id)}" target="_blank" rel="noopener">Inclusion proof (JSON) ↗</a>`
+      : '<p class="text-sm c-secondary">The inclusion proof could not be loaded.</p>'}`;
 }
 
 function headerHtml(hash, doc) {

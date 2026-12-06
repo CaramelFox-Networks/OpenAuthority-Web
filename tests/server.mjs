@@ -104,6 +104,12 @@ function api(req, res, url) {
     }
     return F.EVIDENCE_DOCS[m[1]] ? json(res, F.EVIDENCE_DOCS[m[1]]) : json(res, { error: 'Evidence not found' }, 404);
   }
+  if ((m = /^\/api\/transparency\/proof\/(\d+)$/.exec(p))) {
+    const e = F.LOG.find(l => String(l.id) === m[1]);
+    if (!e) return json(res, { error: 'Log entry not found' }, 404);
+    return json(res, { entryId: e.id, proof: { leafHash: e.leaf_hash, leafIndex: e.tree_position, treeSize: 1234, root: 'cd'.repeat(32),
+      siblings: [{ hash: '11'.repeat(32), position: 'left' }, { hash: '22'.repeat(32), position: 'right' }] } });
+  }
   if (p === '/api/release/summary') {
     return json(res, {
       release: { id: F.RELEASE_ID, release_format: 4, generatedAt: '2026-12-05T00:00:00.000Z', contentHash: 'cc'.repeat(32), checkpoint: { id: 410, treeSize: 1150 } },
@@ -117,6 +123,11 @@ function api(req, res, url) {
   if (p === '/api/validate-domain') {
     const d = q.get('domain') || '';
     return json(res, d.includes('..') ? { isValid: false, error: 'Domain has an empty label' } : { isValid: true, normalized: d });
+  }
+  if (p === '/api/reenroll' && req.method === 'POST') {
+    return json(res, { message: 'Re-enrolled CA 2: the reissued certificate replaces it and keeps its standing',
+      subject: F.CAS[1].subject, fingerprint: F.CAS[1].fingerprint_sha256,
+      verifications: [{ domain: F.CAS[1].name_constraints_dns[0], success: true, dnssec: 'unsigned' }] });
   }
   if (p === '/api/upload' && req.method === 'POST') {
     return json(res, { error: 'DNS verification failed for lab.example: record not found',
@@ -152,6 +163,9 @@ http.createServer((req, res) => {
   if (url.pathname.startsWith('/api/')) return api(req, res, url);
   let file = decodeURIComponent(url.pathname);
   if (file === '/') file = '/index.html';
+  // Like Cloudflare Pages: /partials/x.html redirects to /partials/x, which serves x.html
+  if (/^\/partials\/[\w-]+\.html$/.test(file)) { res.writeHead(308, { Location: file.slice(0, -5) }); return res.end(); }
+  if (/^\/partials\/[\w-]+$/.test(file)) file += '.html';
   const full = path.join(ROOT, path.normalize(file));
   if (!full.startsWith(ROOT) || file.includes('/tests/') || file.includes('/node_modules/')) { res.writeHead(404); return res.end(); }
   fs.readFile(full, (err, data) => {

@@ -111,7 +111,8 @@ export const partialLoads = new Map();   // name -> Promise<boolean> (in-progres
 
 export function fetchPartial(name) {
   if (!partialCache.has(name)) {
-    const p = fetch(`partials/${name}.html`).then(res => {
+    // No .html: Cloudflare Pages serves partials/x.html at partials/x and redirects the .html address
+    const p = fetch(`partials/${name}`).then(res => {
       if (!res.ok) throw new Error('Failed to load');
       return res.text();
     });
@@ -206,15 +207,17 @@ export function parseHash() {
   if (ca) return { tab: 'certificates', caId: ca[1], params: new URLSearchParams() };
   const ev = /^evidence\/([0-9a-f]{64})$/i.exec(hash);
   if (ev || hash === 'evidence' || hash.startsWith('evidence/')) {
-    return { tab: 'evidence', caId: null, evidence: ev ? ev[1].toLowerCase() : null, params: new URLSearchParams() };
+    return { tab: 'evidence', caId: null, evidence: ev ? ev[1].toLowerCase() : null, params: new URLSearchParams(query) };
   }
-  return { tab: validTabs.includes(hash) ? hash : 'home', caId: null, params: new URLSearchParams(query) };
+  const known = validTabs.includes(hash);
+  return { tab: known ? hash : 'home', caId: null, params: new URLSearchParams(query), unknown: !known && hash !== '' ? hash : null };
 }
 
 export const getTabFromHash = () => parseHash().tab;
 
 export async function routeFromHash({ restoreScrollY = null } = {}) {
-  const { tab, caId } = parseHash();
+  const { tab, caId, unknown } = parseHash();
+  showNotFound(unknown);
   if (caId) {
     if (!$('#certificates')?.classList.contains('active')) {
       await switchTab('certificates', { keepHash: true, restoreScrollY });
@@ -290,6 +293,14 @@ export async function switchTab(tabName, { restoreScrollY = null, keepHash = fal
   }
 }
 
+// An address that matches no page: say so on the home page rather than silently showing it
+function showNotFound(name) {
+  const box = $('#notFound');
+  if (!box) return;
+  box.hidden = !name;
+  box.textContent = name ? `There is no page at #${name.slice(0, 80)}, so here is the home page.` : '';
+}
+
 // Mobile navigation menu
 export function setNavOpen(open) {
   $('.site-header')?.classList.toggle('nav-open', open);
@@ -302,6 +313,7 @@ export function saveScrollPosition() {
 }
 
 export function navigateTo(tabName) {
+  showNotFound(null);
   setNavOpen(false);
   saveScrollPosition();
   // Use pushState for user-initiated navigation (enables back button)

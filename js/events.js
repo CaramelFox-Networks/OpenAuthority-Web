@@ -12,7 +12,7 @@
 
 import { findCertificate, loadCertificates, scheduleCertSearch, searchCertificates } from './certificates.js';
 import { closeCertModal, downloadCurrentPem, isModalOpen, loadCertificateDetails, openCertModal, trapModalFocus } from './dialog.js';
-import { checkDnsRecord, renderDnsRecord } from './enroll.js';
+import { checkDnsRecord, reenrollAs, renderDnsRecord } from './enroll.js';
 import { toggleFaqItem } from './faq.js';
 import { cycleTheme } from './theme.js';
 import { applyExportFilter, exportFilter, loadExportPreview, loadReleaseInfo } from './export.js';
@@ -66,6 +66,12 @@ document.addEventListener('click', e => {
   }
 
   // Show a certificate in the Trust Store (e.g. after a duplicate upload)
+  const reenrollBtn = e.target.closest('[data-reenroll-ca]');
+  if (reenrollBtn) {
+    reenrollAs(reenrollBtn.dataset.reenrollCa, reenrollBtn);
+    return;
+  }
+
   const findEl = e.target.closest('[data-find-cert]');
   if (findEl) {
     findCertificate(findEl.dataset.findCert);

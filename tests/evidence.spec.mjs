@@ -74,9 +74,9 @@ test('unknown and malformed evidence addresses', async ({ page }) => {
 test('log Evidence links open the viewer in place, and Back returns', async ({ page }) => {
   await open(page, 'audit');
   const link = page.locator('#auditLog a', { hasText: 'Evidence' }).first();
-  await expect(link).toHaveAttribute('href', /^#evidence\/[0-9a-f]{64}$/);
+  await expect(link).toHaveAttribute("href", /^#evidence\/[0-9a-f]{64}\?entry=\d+(&ca=\d+)?$/);
   await link.click();
-  await expect(page).toHaveURL(/#evidence\/[0-9a-f]{64}$/);
+  await expect(page).toHaveURL(/#evidence\/[0-9a-f]{64}\?entry=\d+/);
   await expect(page.locator('#evidence')).toHaveClass(/active/);
   await page.locator('#evidenceBack').click();
   await expect(page).toHaveURL(/#audit$/);

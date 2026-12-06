@@ -27,6 +27,26 @@
   <meta property="og:image:alt" content="OpenAuthority: least-privilege trust for certificate authorities.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="styles.css">
+  <!-- Every module, so the browser fetches them in parallel instead of one import level at a time -->
+  <link rel="modulepreload" href="js/main.js">
+  <link rel="modulepreload" href="js/api.js">
+  <link rel="modulepreload" href="js/badges.js">
+  <link rel="modulepreload" href="js/certificates.js">
+  <link rel="modulepreload" href="js/dialog.js">
+  <link rel="modulepreload" href="js/dnssec.js">
+  <link rel="modulepreload" href="js/dnswire.js">
+  <link rel="modulepreload" href="js/enroll.js">
+  <link rel="modulepreload" href="js/events.js">
+  <link rel="modulepreload" href="js/evidence.js">
+  <link rel="modulepreload" href="js/export.js">
+  <link rel="modulepreload" href="js/faq.js">
+  <link rel="modulepreload" href="js/home.js">
+  <link rel="modulepreload" href="js/log.js">
+  <link rel="modulepreload" href="js/pagination.js">
+  <link rel="modulepreload" href="js/router.js">
+  <link rel="modulepreload" href="js/theme.js">
+  <link rel="modulepreload" href="js/transparency.js">
+  <link rel="modulepreload" href="js/util.js">
 </head>
 <body>
   <!-- SVG Sprite -->
@@ -97,6 +117,7 @@
   <main class="container">
     <!-- HOME -->
     <div id="home" class="tab-content active">
+      <div id="notFound" class="message message-error not-found" role="status" hidden></div>
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">Constrained trust infrastructure</p>
