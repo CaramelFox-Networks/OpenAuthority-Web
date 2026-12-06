@@ -99,6 +99,26 @@ export function initUpload() {
   });
 }
 
+// Re-enroll a chosen CA with the selected certificate (POST /reenroll)
+export async function reenrollAs(caId, btn) {
+  const file = $('#certFile')?.files?.[0];
+  const msg = $('#message');
+  if (!file || !msg) return;
+  msg.querySelectorAll('[data-reenroll-ca]').forEach(b => { b.disabled = true; });
+  if (btn) btn.innerHTML = '<div class="spinner"></div>Re-enrolling...';
+  const fd = new FormData();
+  fd.append('certificate', file);
+  fd.append('ca_id', String(num(caId)));
+  try {
+    const res = await fetch('/api/v2/reenroll', { method: 'POST', body: fd });
+    let data = {};
+    try { data = await res.json(); } catch { /* non-JSON response */ }
+    msg.innerHTML = uploadResultHtml(res, data);
+  } catch (err) {
+    msg.innerHTML = errorHtml(`Re-enrollment failed: ${err.message}`);
+  }
+}
+
 export function verificationListHtml(verifications) {
   // The API returns either a list of DNS results or { dns, ip }
   const dns = Array.isArray(verifications) ? verifications : (verifications?.dns || []);
@@ -128,6 +148,17 @@ export function uploadResultHtml(res, data) {
   if (res.status === 429) {
     const wait = Math.ceil(num(res.headers.get('Retry-After')) / 60);
     return errorHtml(`Upload limit reached (5 per hour). Try again${wait ? ` in about ${wait} minutes` : ' later'}.`);
+  }
+
+  // Several CAs share this key: let the uploader say which one the certificate replaces
+  const shared = res.status === 409 && /^CAs ([\d, ]+) all use this key/.exec(data.error || '');
+  if (shared) {
+    const ids = shared[1].split(',').map(s => num(s.trim())).filter(Boolean);
+    return `<div class="message message-error"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><div>
+      <div class="fw-600">More than one CA in the store uses this key.</div>
+      <div class="text-sm mt-05">Which one does this certificate replace? Re-enrolling it keeps that CA's standing and history; the certificate may only narrow what it can sign for.</div>
+      <div class="message-actions">${ids.map(id => `<button type="button" class="btn btn-secondary" data-reenroll-ca="${id}">Re-enroll CA #${id}</button> <a class="text-sm" href="#ca/${id}" data-id="${id}">Details</a>`).join(' ')}</div>
+    </div></div>`;
   }
 
   if (res.status === 409) {

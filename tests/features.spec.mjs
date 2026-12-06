@@ -1,6 +1,7 @@
 // Tests for re-enrollment, the pre-check, feeds, service status, consistency
 // proofs, Trust Store filters, FAQ links, the theme switch and the API page.
 import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
 import { LISTED } from './fixtures.mjs';
 
 async function open(page, hash) {
@@ -190,4 +191,56 @@ test('without the release summary, badges fall back to the full signed release',
   await page.waitForLoadState('networkidle');
   await expect(page.locator('.cert-item').first().locator('.ca-badge', { hasText: /^DNSSEC$/ })).toBeVisible();
   expect(exportCalls.length).toBe(1);
+});
+
+test('partials load without redirects and every module is preloaded', async ({ page }) => {
+  const redirects = [];
+  page.on('response', r => { if (r.status() >= 300 && r.status() < 400) redirects.push(r.url()); });
+  await page.goto('/#faq');
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('#faq .faq-question').first()).toBeVisible();
+  expect(redirects).toEqual([]);
+  const preloaded = await page.$$eval('link[rel="modulepreload"]', ls => ls.map(l => l.getAttribute('href')));
+  const modules = fs.readdirSync(new URL('../js', import.meta.url)).filter(f => f.endsWith('.js') && f !== 'theme-init.js').map(f => `js/${f}`);
+  expect(preloaded.sort()).toEqual(modules.sort());
+});
+
+test('an unknown address says so on the home page', async ({ page }) => {
+  await page.goto('/#no-such-page');
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('#notFound')).toBeVisible();
+  await expect(page.locator('#notFound')).toContainText('There is no page at #no-such-page');
+  await page.locator('.tab[data-tab="faq"]').click();
+  await page.locator('.tab[data-tab="home"]').click();
+  await expect(page.locator('#notFound')).toBeHidden();
+});
+
+test('evidence opened from the log names its entry and inclusion proof', async ({ page }) => {
+  await page.goto('/#audit');
+  await page.waitForLoadState('networkidle');
+  const link = page.locator('#auditLog a', { hasText: 'Evidence' }).first();
+  await expect(link).toHaveAttribute('href', /^#evidence\/[0-9a-f]{64}\?entry=\d+&ca=\d+$/);
+  await link.click();
+  const box = page.locator('#evidenceEntry');
+  await expect(box).toContainText(/Recorded as log entry \d+ for \w+ Root\./);
+  await expect(box).toContainText('of the current 1,234-entry tree');
+  await expect(box.locator('a[href^="/api/v2/transparency/proof/"]')).toBeVisible();
+  await expect(box.locator('a[href^="#audit?ca="]')).toBeVisible();
+});
+
+test('enroll: a key shared by several CAs offers a choice and re-enrolls the chosen one', async ({ page }) => {
+  await page.route('**/api/v2/upload', route => route.fulfill({ status: 409, contentType: 'application/json',
+    body: JSON.stringify({ error: 'CAs 2, 6 all use this key, so it isn\'t clear which one this certificate replaces. Re-enroll one of them: POST /api/reenroll with certificate and ca_id.' }) }));
+  let sent = null;
+  page.on('request', r => { if (r.url().endsWith('/api/v2/reenroll')) sent = r.postData(); });
+  await page.goto('/#upload');
+  await page.waitForLoadState('networkidle');
+  await page.setInputFiles('#certFile', { name: 'root.pem', mimeType: 'application/x-pem-file', buffer: Buffer.from('-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n') });
+  await page.locator('#submitBtn').click();
+  await expect(page.locator('#message')).toContainText('More than one CA in the store uses this key');
+  await expect(page.locator('[data-reenroll-ca]')).toHaveCount(2);
+  await page.locator('[data-reenroll-ca="2"]').click();
+  await expect(page.locator('#message .message-success')).toContainText('Re-enrolled CA 2');
+  expect(sent).toContain('name="ca_id"');
+  expect(sent).toMatch(/name="ca_id"\r\n\r\n2\r\n/);
 });

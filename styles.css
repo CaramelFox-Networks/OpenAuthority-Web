@@ -1417,7 +1417,8 @@ a.anchor-badge:hover { border-color: var(--accent); }
   border-radius: var(--r-lg);
   overflow: hidden;
 }
-.live-stats[hidden] { display: none; }
+.live-stats[hidden], .not-found[hidden] { display: none; }
+.not-found { margin: 1.5rem auto 0; max-width: var(--maxw); }
 .stat { display: flex; flex-direction: column; gap: .25rem; padding: 1rem 1.25rem; background: var(--surface); min-width: 0; }
 .stat-label { display: inline-flex; align-items: center; gap: .5rem; font-family: var(--font-mono); font-size: .6875rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); }
 .stat-value { font-size: 1.25rem; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
@@ -1797,3 +1798,6 @@ tr.prev-cert td .cell-note a { color: var(--ink-2); }
   .evidence-table tbody tr td.cell-target { display: block; text-align: left; }
   .evidence-table tbody tr td.cell-target::before { display: block; margin-bottom: .25rem; }
 }
+
+.evidence-entry { margin: 0 0 1rem; padding: .75rem 1rem; border: 1px solid var(--rule); border-radius: var(--r); background: var(--surface); }
+.evidence-entry p { margin: .25rem 0; }
