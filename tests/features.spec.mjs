@@ -170,3 +170,24 @@ test('the API page links the OpenAPI document and the site calls /api/v2', async
   expect(calls.length).toBeGreaterThan(0);
   expect(calls.filter(p => !p.startsWith('/api/v2/'))).toEqual([]);
 });
+
+test('trust store badges come from the release summary, not the full signed release', async ({ page }) => {
+  const calls = [];
+  page.on('request', r => { if (r.url().includes('/api/')) calls.push(new URL(r.url()).pathname + new URL(r.url()).search); });
+  await page.goto('/#certificates');
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('.cert-item').first().locator('.ca-badge', { hasText: /^DNSSEC$/ })).toBeVisible();
+  await expect(page.locator('.cert-item', { hasText: 'Weak Root' }).locator('.ca-badge', { hasText: 'Not in release' })).toHaveAttribute('title', /Left out of trust store release #9/);
+  expect(calls).toContain('/api/v2/release/summary');
+  expect(calls.filter(c => c.startsWith('/api/v2/export'))).toEqual([]);
+});
+
+test('without the release summary, badges fall back to the full signed release', async ({ page }) => {
+  await page.route('**/api/v2/release/summary', route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"Not found"}' }));
+  const exportCalls = [];
+  page.on('request', r => { if (r.url().includes('/api/v2/export?format=json')) exportCalls.push(r.url()); });
+  await page.goto('/#certificates');
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('.cert-item').first().locator('.ca-badge', { hasText: /^DNSSEC$/ })).toBeVisible();
+  expect(exportCalls.length).toBe(1);
+});
