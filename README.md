@@ -38,6 +38,9 @@ No framework and no build step: the files in this repository are served as they 
 ```
 index.html          page shell: header, home page, footer, certificate dialog;
                     a modulepreload link for every module (a test checks the list)
+404.html            served by Cloudflare Pages, with status 404, for any path without a file
+                    (at any depth, so its URLs are absolute)
+.well-known/        security.txt (RFC 9116); a test fails within 30 days of its Expires date
 partials/*.html     the other tabs, fetched as partials/<name> on first visit (and prefetched
                     when idle); Cloudflare Pages serves them without the .html
 js/main.js          entry point, loaded with <script type="module">
@@ -82,8 +85,9 @@ npm test
 The suite (`tests/site.spec.mjs`, `tests/features.spec.mjs`, `tests/evidence.spec.mjs`, `tests/contract.spec.mjs`) checks every view at 320, 375 and 1280 px for errors, CSP violations and sideways
 scrolling, and runs axe for WCAG 2 A/AA in light and dark mode. It also covers routing and the certificate dialog,
 badges, log filters, retry after a failed load, live relative times, the export controls, the Enroll fingerprint and
-DNS check, and the no-JavaScript fallback. GitHub Actions runs it on every pull request
-(`.github/workflows/test.yml`).
+DNS check, the no-JavaScript fallback, the 404 page and `security.txt`. GitHub Actions runs it on every pull request
+(`.github/workflows/test.yml`). Actions are pinned to commit SHAs, and Dependabot (`.github/dependabot.yml`) proposes
+updates to them and to the npm packages once a release has been public for two weeks.
 
 ### API contract
 

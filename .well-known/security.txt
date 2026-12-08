@@ -1,0 +1,8 @@
+# Security contact for OpenAuthority (openauthority.dev): the website, the API and transparency log, the tlog
+# mirror, and the code in github.com/CaramelFox-Networks. RFC 9116. Renew Expires before it passes: the site's
+# tests fail within 30 days of it.
+Contact: mailto:boothf@caramelfox.net
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://openauthority.dev/.well-known/security.txt
+Policy: https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/SECURITY.md

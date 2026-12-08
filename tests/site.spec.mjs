@@ -274,3 +274,51 @@ test('enroll: the file picker works from the keyboard', async ({ page }) => {
   await page.focus('#certFile');
   expect(await page.evaluate(() => document.activeElement?.id)).toBe('certFile');
 });
+
+// ------------------------------------------------------------------ static files
+
+test('an unknown path answers 404 with a page that leads back to the site', async ({ page }) => {
+  // The page itself is a 404 (and the console says so); anything it loads must not be
+  const errors = [];
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
+  page.on('console', m => {
+    if (/Content Security Policy|Refused to/.test(m.text()) || (m.type() === 'error' && !/status of 404/.test(m.text()))) errors.push(`console: ${m.text()}`);
+  });
+  page.on('response', r => { if (r.status() >= 400 && r.request().resourceType() !== 'document') errors.push(`${r.status()} ${r.url()}`); });
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    for (const p of ['/no-such-page', '/deeper/no/such/page.html']) {
+      const res = await page.goto(p);
+      expect(res.status(), p).toBe(404);
+      await page.waitForLoadState('networkidle');
+      await expect(page.locator('h1')).toHaveText('Page not found');
+      // The stylesheet loaded at any depth (absolute URLs), and there is no sideways scrolling on a phone
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('.card')).borderTopStyle)).not.toBe('none');
+      await page.setViewportSize({ width: 320, height: 700 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.evaluate(AXE);
+      const violations = await page.evaluate(async () =>
+        (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'best-practice'] })).violations.map(v => v.id));
+      expect(violations, `${p} (${scheme})`).toEqual([]);
+      expect(errors, p).toEqual([]);
+    }
+  }
+  await page.getByRole('link', { name: 'Trust store' }).click();
+  await expect(page).toHaveURL(/\/#certificates$/);
+  await expect(page.locator('#certificates')).toBeVisible();
+});
+
+test('security.txt is served and not about to expire (RFC 9116)', async ({ request }) => {
+  const res = await request.get('/.well-known/security.txt');
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toMatch(/^text\/plain/);
+  const text = await res.text();
+  expect(text).toMatch(/^Contact: mailto:\S+@\S+$/m);
+  expect(text).toMatch(/^Canonical: https:\/\/openauthority\.dev\/\.well-known\/security\.txt$/m);
+  const expires = new Date(/^Expires: (\S+)$/m.exec(text)?.[1]);
+  const daysLeft = (expires - Date.now()) / 86400e3;
+  // RFC 9116 recommends less than a year ahead; renew it in .well-known/security.txt when this fails
+  expect(daysLeft, 'days until security.txt expires').toBeGreaterThan(30);
+  expect(daysLeft, 'days until security.txt expires').toBeLessThanOrEqual(366);
+});

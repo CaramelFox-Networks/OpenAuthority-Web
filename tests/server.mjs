@@ -167,9 +167,14 @@ http.createServer((req, res) => {
   if (/^\/partials\/[\w-]+\.html$/.test(file)) { res.writeHead(308, { Location: file.slice(0, -5) }); return res.end(); }
   if (/^\/partials\/[\w-]+$/.test(file)) file += '.html';
   const full = path.join(ROOT, path.normalize(file));
-  if (!full.startsWith(ROOT) || file.includes('/tests/') || file.includes('/node_modules/')) { res.writeHead(404); return res.end(); }
+  // Like Cloudflare Pages: a path with no file gets 404.html, with status 404
+  const notFound = () => {
+    res.writeHead(404, { 'Content-Type': TYPES['.html'], ...headersFor(url.pathname) });
+    res.end(fs.readFileSync(path.join(ROOT, '404.html')));
+  };
+  if (!full.startsWith(ROOT) || file.includes('/tests/') || file.includes('/node_modules/')) return notFound();
   fs.readFile(full, (err, data) => {
-    if (err) { res.writeHead(404); return res.end('Not found'); }
+    if (err) return notFound();
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(full)] || 'application/octet-stream', ...headersFor(url.pathname) });
     res.end(data);
   });
