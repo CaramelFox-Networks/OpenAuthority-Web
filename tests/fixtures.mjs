@@ -64,21 +64,25 @@ export const LOG = [
 ].sort((a, b) => b.id - a.id);
 
 export const EVIDENCE_DOCS = {
-  [EVIDENCE(1)]: { dnssec: { status: 'proven', detail: '_openauthority.healthy.example signed by healthy.example' } },
+  [EVIDENCE(1)]: { dnssec: { status: 'proven', detail: '_openauthority.healthy.example signed by healthy.example', weak_links: [{ zone: 'example', problem: 'RSA/SHA-1 (algorithm 7)' }] } },
   [EVIDENCE(2)]: { dnssec: { status: 'unsigned' } },
   [EVIDENCE(3)]: { type: 'rdap' },
   [EVIDENCE(4)]: { dnssec: { status: 'proven', detail: '_openauthority.probe.example signed by probe.example' } },
   [EVIDENCE(5)]: { dnssec: { status: 'unsigned' } }
 };
 
+// After the key transition (checkpoint 411): hybrid Ed25519 + ML-DSA-65 signatures, no P-256
+const HYBRID = { ed25519: 'ZWQ=', 'ml-dsa-65': 'bWw=' };
 export const TREE_HEAD = {
   version: '1.0.0', treeSize: 1230, rootHash: 'cd'.repeat(32), timestamp: iso(now - 20 * 60e3),
-  signature: 'sig', signatureAlgorithm: 'ECDSA-P256-SHA256', canonicalization: 'RFC8785-JCS',
+  signatures: HYBRID, canonicalization: 'RFC8785-JCS',
   previousSTH: 'bb'.repeat(32), checkpointId: 412, checkpointHash: 'ee'.repeat(32), currentTreeSize: 1234
 };
 
 export const CHECKPOINTS = [412, 411, 410].map((id, i) => ({
-  id, tree_size: 1230 - i * 40, root_hash: 'cd'.repeat(32), timestamp: iso(now - (i + 1) * H), signature: 's',
+  id, tree_size: 1230 - i * 40, root_hash: 'cd'.repeat(32), timestamp: iso(now - (i + 1) * H),
+  // 412: hybrid only; 411: the key transition, cross-signed with P-256; 410: P-256 only
+  signature: i === 0 ? null : 'cw==', signatures: i < 2 ? HYBRID : null,
   previous_checkpoint_hash: 'bb'.repeat(32), checkpoint_hash: 'cc'.repeat(32),
   external_anchors: i === 2 ? [] : [{ type: 'rfc3161', timestamp: iso(now), proof: 'x' }],
   rekor_entry_uuid: i === 0 ? null : `24296fb24b8ad77a${i}`, rekor_log_index: i === 0 ? null : 555000 + i,
@@ -99,7 +103,14 @@ export const HEALTH = {
 
 export const PUBLIC_KEY = {
   algorithm: 'ECDSA-P256', format: 'SPKI-Base64', publicKey: 'MFkw', tlogOrigin: 'tlog.openauthority.dev',
-  noteVerifierKey: 'tlog.openauthority.dev+1808662d+AjBZ'
+  noteVerifierKey: 'tlog.openauthority.dev+1808662d+AjBZ',
+  logKeys: {
+    algorithm: 'Ed25519+ML-DSA-65',
+    ed25519: { publicKey: 'mXW+', format: 'raw, base64 (RFC 8032)', keyId: '35'.repeat(32) },
+    'ml-dsa-65': { publicKey: 'zK7M', format: 'raw, base64 (FIPS 204)', keyId: 'b0'.repeat(32) },
+    noteVerifierKey: `tlog.openauthority.dev+0d5d0b4a+AZl1${XSS}`
+  },
+  keyTransition: { checkpointId: 411, checkpointHash: 'cc'.repeat(32) }
 };
 
 export const PRECHECK = {
@@ -124,7 +135,9 @@ export const RELEASE_CERTS = inRelease.map(id => {
     ca_id: id, subject: c.subject, fingerprint_sha256: c.fingerprint_sha256, fingerprint_sha512: c.fingerprint_sha512,
     not_after: c.not_after, evidence_sha256: 'ee'.repeat(32), ip_scope: c.ip_scope,
     trust_purposes: c.name_constraints_email.length ? ['serverAuth', 'clientAuth', 'emailProtection'] : ['serverAuth', 'clientAuth'],
-    dnssec: id === 1 ? { status: 'proven', domains: [{ domain: 'healthy.example', status: 'proven' }] }
+    dnssec: id === 1 ? { status: 'proven', domains: [{ domain: 'healthy.example', status: 'proven', weak_links: [{ zone: 'example', problem: 'RSA/SHA-1 (algorithm 7)' }] }] }
+      // Evil Root's zone signs with ECDSA P-256: it validates, but is weak (OpenAuthority 3.0)
+      : id === 6 ? { status: 'none', domains: [{ domain: c.name_constraints_dns[0], status: 'weak', weak_links: [{ zone: c.name_constraints_dns[0], problem: `ECDSA P-256 (algorithm 13) ${XSS}` }] }] }
       : { status: 'none', domains: [{ domain: c.name_constraints_dns[0], status: 'unsigned' }] }
   };
 });

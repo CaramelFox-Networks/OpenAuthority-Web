@@ -1,5 +1,5 @@
 <div class="card">
-  <div class="card-header"><h1 class="card-title">Export trust store</h1><p class="card-description">Each signed release is derived from the transparency log and covers every active CA whose last successful check is less than 48 hours old. An export is the part of that release you choose below.</p></div>
+  <div class="card-header"><h1 class="card-title">Export trust store</h1><p class="card-description">Each signed release is derived from the transparency log and covers every active CA whose domains and IP ranges have each passed a check within the last 48 hours. An export is the part of that release you choose below.</p></div>
   <div id="releaseInfo" class="release-card" aria-live="polite"><div class="loading"><div class="spinner"></div>Loading current release...</div></div>
 
   <p class="text-sm c-secondary mb-1">Get notified when the trust store changes: the release feed lists the CAs each release added and removed (<a href="/api/v2/feeds/trust-store.atom">Atom</a> · <a href="/api/v2/feeds/trust-store.json">JSON</a>).</p>
@@ -76,7 +76,7 @@
 
   <div class="section-header"><h2>Verify this release</h2><p>Check a release before you install it. <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/TRUST_STORE_RELEASES.md" target="_blank" rel="noopener">The release format</a> has the exact steps.</p></div>
   <ol class="verify-steps">
-    <li>Check the manifest signature with the log key, pinned in <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/known-epochs.json" target="_blank" rel="noopener"><code>monitor/known-epochs.json</code></a>.</li>
+    <li>Check the manifest signatures with the log keys: from release format 5, both Ed25519 and ML-DSA-65 (<code>logKeys</code> from the <a href="/api/v2/public-key" target="_blank" rel="noopener">public key</a>) must verify; formats up to 4 carry one ECDSA P-256 signature, valid only for a checkpoint before the key transition. The keys are pinned in <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/known-epochs.json" target="_blank" rel="noopener"><code>monitor/known-epochs.json</code></a>.</li>
     <li>Check that its checkpoint is signed, chained and anchored in Rekor.</li>
     <li>Check each CA's log entries against the checkpoint root with their inclusion proofs.</li>
   </ol>

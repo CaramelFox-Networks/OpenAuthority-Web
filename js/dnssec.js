@@ -80,6 +80,7 @@ export function releaseInfo() {
 
 export const DNSSEC_STATES = {
   proven: { label: 'Signed answer validated to the root', tone: 'good' },
+  weak: { label: 'Validated, but with a weak algorithm: not proven', tone: 'warn' },
   unsigned: { label: 'Zone not signed: resolver agreement only', tone: 'neutral' },
   unsupported: { label: 'Signed with an algorithm that can’t be checked here', tone: 'neutral' },
   invalid: { label: 'Signatures did not validate', tone: 'bad' },
@@ -105,6 +106,7 @@ export async function dnssecFromLog(entries) {
       domain: l.target,
       status: typeof ev?.dnssec?.status === 'string' ? ev.dnssec.status : 'not recorded',
       detail: ev?.dnssec?.detail || '',
+      weakLinks: weakLinks(ev?.dnssec?.weak_links),
       checkedAt: l.checked_at,
       evidence: hash
     };
@@ -113,11 +115,17 @@ export async function dnssecFromLog(entries) {
   return domains;
 }
 
+// Zones of a validated chain that use weak algorithms: [{ zone, problem }]
+export const weakLinks = list => (Array.isArray(list) ? list : [])
+  .filter(w => w && w.zone !== undefined).map(w => ({ zone: String(w.zone), problem: String(w.problem || '') }));
+const releaseDomains = r => (r?.domains || []).map(d => ({ domain: d.domain, status: d.status, weakLinks: weakLinks(d.weak_links) }));
+
 export function summarize(domains, source, release) {
   return {
     status: release?.status || overallDnssec(domains),
     domains,
     proven: domains.filter(d => d.status === 'proven').length,
+    weak: domains.filter(d => d.status === 'weak').length,
     total: domains.length,
     source
   };
@@ -135,7 +143,7 @@ export function caDnssec(caId, logs, names = []) {
       // The full release lists each domain; the summary only the overall status,
       // which is enough when every domain is proven
       if (fromRelease.domains) {
-        const domains = fromRelease.domains.map(d => ({ domain: d.domain, status: d.status }));
+        const domains = releaseDomains(fromRelease);
         return { ...summarize(domains, 'release', fromRelease), releaseId };
       }
       if (fromRelease.status === 'proven' && names.length) {
@@ -152,7 +160,11 @@ export function caDnssec(caId, logs, names = []) {
     let domains = await dnssecFromLog(entries);
     // No successful checks in the loaded history: fall back to the release's own list
     if (fromRelease && !domains.length) {
-      domains = (fromRelease.domains || []).map(d => ({ domain: d.domain, status: d.status }));
+      domains = releaseDomains(fromRelease);
+    } else if (fromRelease) {
+      // Evidence recorded before weak links were: take them from the release
+      const fromRel = new Map(releaseDomains(fromRelease).map(d => [d.domain, d.weakLinks]));
+      domains = domains.map(d => (d.weakLinks.length || !fromRel.get(d.domain)?.length ? d : { ...d, weakLinks: fromRel.get(d.domain) }));
     }
     // In the dialog: per-domain detail from the evidence, overall status from the signed release when it has one
     return fromRelease

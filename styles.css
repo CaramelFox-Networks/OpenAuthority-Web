@@ -1801,3 +1801,19 @@ tr.prev-cert td .cell-note a { color: var(--ink-2); }
 
 .evidence-entry { margin: 0 0 1rem; padding: .75rem 1rem; border: 1px solid var(--rule); border-radius: var(--r); background: var(--surface); }
 .evidence-entry p { margin: .25rem 0; }
+
+/* Weak DNSSEC algorithms (OpenAuthority 3.0) */
+.result-warn { color: var(--warning); }
+.event-badge.tone-warn { color: var(--warning); background: var(--warning-bg); }
+.weak-alg { color: var(--warning); }
+.card ul.weak-links, ul.weak-links { list-style: none; margin: .25rem 0 0; padding: 0; font-size: .8125rem; color: var(--ink-2); }
+.card ul.weak-links li + li { margin-top: .125rem; }
+
+/* Log signing keys (hybrid Ed25519 + ML-DSA-65) */
+.log-keys-head { margin-top: 1rem; }
+.log-keys-head p { margin: .25rem 0 .5rem; }
+.log-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-top: .5rem; }
+.log-keys:empty { display: none; }
+.log-key { min-width: 0; }
+.anchor-badge.key-transition { font-weight: 600; }
+@media (max-width: 760px) { .log-keys { grid-template-columns: 1fr; } }

@@ -59,6 +59,8 @@ export async function loadReleaseInfo() {
       <div class="kv-grid compact">
         <div class="kv"><div class="detail-label">CAs in release</div><div class="kv-value big">${fmtNum(count)}</div></div>
         <div class="kv"><div class="detail-label">Checkpoint</div><div class="kv-value big">${checkpointId ? `#${esc(checkpointId)}` : '—'}</div>${treeSize ? `<div class="kv-note">Tree size ${fmtNum(treeSize)}</div>` : ''}</div>
+        ${releaseFormat ? `<div class="kv kv-wide"><div class="detail-label">Signed with</div><div class="kv-value">${releaseFormat >= 5 ? 'Ed25519 + ML-DSA-65' : 'ECDSA P-256'}</div>
+          <div class="kv-note">Release format ${fmtNum(releaseFormat)}${releaseFormat >= 5 ? ': hybrid signatures, post-quantum ML-DSA-65 alongside Ed25519; both must verify' : ''}</div></div>` : ''}
         ${root ? `<div class="kv kv-wide"><div class="detail-label">Tree root ${copyBtnHtml(root, 'tree root')}</div><code class="kv-hash">${esc(root)}</code></div>` : ''}
         <div class="kv kv-wide"><div class="detail-label">PEM bundle SHA-256 ${copyBtnHtml(digest, 'bundle hash')}</div><code class="kv-hash">${esc(digest)}</code>
           <div class="kv-note">${hashNote}</div></div>

@@ -33,6 +33,9 @@ export function dnssecBadgeHtml(s) {
   if (s.status === 'proven') {
     return badgeHtml('good', 'DNSSEC', `Every domain's latest successful DNS check was a DNSSEC-signed answer validated to the root (from ${from})`, 'i-shield-check');
   }
+  if (s.weak) {
+    return badgeHtml('warn', s.total > 1 ? `DNSSEC · ${s.weak}/${s.total} weak` : 'DNSSEC · weak', `${s.weak} of ${s.total} domains validate, but their own zones sign with a weak algorithm (such as ECDSA P-256 or RSA/SHA-1), so they don't count as DNSSEC-proven${s.proven ? `; ${s.proven} are proven` : ''} (from ${from})`, 'i-shield');
+  }
   if (s.status === 'partial') {
     return badgeHtml('neutral', `DNSSEC · ${s.proven}/${s.total}`, `${s.proven} of ${s.total} domains had a DNSSEC-validated answer at their latest successful check (from ${from})`, 'i-shield-check');
   }
@@ -47,11 +50,23 @@ export const keyLabel = k => !k ? '' : k.type === 'EC' ? `EC ${k.curve || ''}`.t
   : k.bits ? `${k.type} ${k.bits}` : k.type;
 export const sigHash = k => (/(md5|sha1|sha-?1|sha256|sha384|sha512)/i.exec(k?.signature_algorithm || '')?.[1] || '').toUpperCase().replace('SHA', 'SHA-').replace('SHA--', 'SHA-');
 
+// The CA key and signature algorithm policy (OpenAuthority 3.0, docs/CA_POLICY.md): RSA of at least
+// 3072 bits signing with SHA-256/384/512, or ECDSA P-384 signing with SHA-384. Everything else is refused.
 export function weakKeyReason(k) {
-  if (!k) return '';
+  if (!k?.type) return '';
   const reasons = [];
-  if ((k.type === 'RSA' || k.type === 'RSA-PSS') && k.bits && k.bits < 2048) reasons.push(`a ${k.bits}-bit RSA key (under 2048 bits)`);
-  if (/md5|sha1/i.test(k.signature_algorithm || '')) reasons.push(`a ${k.signature_algorithm} signature`);
+  const sig = String(k.signature_algorithm || '');
+  const hash = (/(md5|sha-?1(?!\d)|sha-?224|sha-?256|sha-?384|sha-?512)/i.exec(sig)?.[1] || '').toLowerCase().replace('-', '');
+  if (k.type === 'RSA' || k.type === 'RSA-PSS') {
+    if (k.bits && k.bits < 3072) reasons.push(`a ${k.bits}-bit RSA key (under 3072 bits)`);
+    if (hash && !['sha256', 'sha384', 'sha512'].includes(hash)) reasons.push(`a ${sig} signature`);
+  } else if (k.type === 'EC') {
+    const curve = String(k.curve || '');
+    if (curve && !/^(P-384|secp384r1)$/i.test(curve)) reasons.push(`an ECDSA ${curve} key (only P-384 is allowed)`);
+    if (hash && hash !== 'sha384') reasons.push(`a ${sig} signature (ECDSA P-384 must sign with SHA-384)`);
+  } else {
+    reasons.push(`a ${k.type} key (only RSA and ECDSA P-384 are allowed)`);
+  }
   return reasons.join(' and ');
 }
 
@@ -93,7 +108,7 @@ export function healthBadges(c) {
   }
 
   const weak = weakKeyReason(c.key);
-  if (weak) out.push(badgeHtml('bad', 'Weak key', `This CA uses ${weak}`));
+  if (weak) out.push(badgeHtml('bad', 'Weak key', `This CA uses ${weak}, which the CA key policy refuses: RSA of at least 3072 bits or ECDSA P-384 only. A CA that fails it is revoked by the next constraint re-evaluation.`));
 
   return out;
 }
@@ -111,10 +126,18 @@ export function releaseBadges(c, s, release) {
   return out.filter(Boolean);
 }
 
+// The weak links of a DNSSEC chain. A weak TLD or root is outside the domain owner's control.
+export function weakLinksHtml(links) {
+  if (!links?.length) return '';
+  return `<ul class="weak-links">${links.map(w => `<li><span class="result result-warn">⚠</span> <code>${esc(w.zone)}</code> ${esc(w.problem)}</li>`).join('')}</ul>`;
+}
+
 export function dnssecSectionHtml(s) {
   if (!s.total) return '<p class="text-sm c-secondary">This CA has no successful DNS checks yet.</p>';
   const pending = s.domains.filter(d => d.status === 'not recorded').length;
-  const intro = s.status !== 'proven' && pending === s.total - s.proven && pending
+  const intro = s.weak && s.status !== 'proven'
+    ? `<p class="dnssec-summary">${s.weak === s.total ? (s.total === 1 ? 'Its domain validates' : 'Every domain validates') : `${s.weak} of ${s.total} domains validate`} to the root, but ${s.weak === 1 ? 'its' : 'their'} own zone${s.weak === 1 ? ' signs' : 's sign'} with a weak algorithm, so ${s.weak === 1 ? 'it doesn’t' : 'they don’t'} count as DNSSEC-proven. Re-signing the zone with a strong algorithm (such as Ed25519 or ECDSA P-384) makes the checks provable again.</p>`
+    : s.status !== 'proven' && pending === s.total - s.proven && pending
     ? `<p class="dnssec-summary">${s.proven ? `${s.proven} of ${s.total} domains are DNSSEC-validated. ` : ''}${pending === 1 && s.total === 1 ? 'Its latest successful check' : `The latest successful check of ${pending === s.total ? 'each domain' : `the other ${pending}`}`} ran before DNSSEC was validated at check time, so no DNSSEC status is recorded yet. The next check will record one.</p>`
     : s.status === 'proven'
     ? `<p class="dnssec-summary ok">✓ ${s.total === 1 ? 'Its domain is' : `All ${s.total} domains are`} DNSSEC-signed, and the latest successful check validated each signed answer to the root. These checks are provable, not just reported.</p>`
@@ -132,6 +155,7 @@ export function dnssecSectionHtml(s) {
     return `<div class="dnssec-row">
       <div class="dnssec-row-main"><code>${esc(d.domain)}</code><span class="event-badge tone-${cssToken(st.tone)}">${esc(st.label)}</span></div>
       ${meta ? `<div class="kv-note">${meta}</div>` : ''}
+      ${weakLinksHtml(d.weakLinks)}
     </div>`;
   }).join('');
   return `${intro}${source}<div class="dnssec-list">${rows}</div>`;
