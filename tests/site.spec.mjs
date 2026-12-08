@@ -101,6 +101,20 @@ test('certificate dialog: deep link, focus trap, Back and Escape', async ({ page
   await expect(page.locator('#certModal')).toBeHidden();
 });
 
+test('certificate dialog: a re-enrollment says whether probation started over', async ({ page }) => {
+  await page.goto('/#ca/1');
+  await expect(page.locator('#certModal')).toContainText('Its status, probation progress and history carried over');
+
+  await page.route('**/api/v2/certificate/1', async route => {
+    const body = await (await route.fetch()).json();
+    body.audit_log = body.audit_log.map(l => l.check_type === 'certificate_reenrolled'
+      ? { ...l, details: `${l.details}. It was still probationary, so probation starts over` } : l);
+    await route.fulfill({ json: body });
+  });
+  await page.reload();
+  await expect(page.locator('#certModal')).toContainText('It was still probationary, so its probation started over');
+});
+
 test('certificate dialog: probation days count from probation_started_at', async ({ page }) => {
   await page.goto('/#ca/5');
   await expect(page.locator('#modalCertName')).toHaveText('Probe Root');
