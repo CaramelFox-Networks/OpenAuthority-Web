@@ -41,18 +41,32 @@ export async function loadTreeHead() {
       <div class="kv-note">${pending ? `${fmtNum(pending)} not yet in a checkpoint` : 'All covered by the latest checkpoint'}</div></div>
     <div class="kv"><div class="detail-label">Latest checkpoint</div><div class="kv-value big">#${num(h.checkpointId)}</div>
       <div class="kv-note">Signed ${timeHtml(h.timestamp)} · tree size ${fmtNum(h.treeSize)}</div></div>
-    <div class="kv"><div class="detail-label">Signature</div><div class="kv-value">${h.signature ? esc(h.signatureAlgorithm || 'Signed') : 'Unsigned'}</div>
-      <div class="kv-note">${esc(h.canonicalization || '')}</div></div>
+    <div class="kv"><div class="detail-label">Signature</div><div class="kv-value">${sigLabel(h.signature, h.signatures, h.signatureAlgorithm)}</div>
+      <div class="kv-note">${h.signatures ? 'Hybrid: Ed25519 and post-quantum ML-DSA-65, both must verify' : esc(h.canonicalization || '')}</div></div>
     <div class="kv kv-wide"><div class="detail-label">Root hash ${copyBtnHtml(h.rootHash || '', 'root hash')}</div><code class="kv-hash">${esc(h.rootHash)}</code></div>`;
+}
+
+// Which key signed a checkpoint or tree head. From the key transition on, the log signs with
+// Ed25519 + ML-DSA-65 together; the transition checkpoint itself is also cross-signed with P-256.
+function sigLabel(p256, hybrid, algorithm) {
+  if (hybrid && p256) return 'Ed25519 + ML-DSA-65, cross-signed P-256';
+  if (hybrid) return 'Ed25519 + ML-DSA-65';
+  if (p256) return esc(algorithm || 'ECDSA P-256');
+  return 'Unsigned';
 }
 
 export function checkpointHtml(cp) {
   const anchors = Array.isArray(cp.external_anchors) ? cp.external_anchors : [];
   const rfc3161 = anchors.find(a => a?.type === 'rfc3161');
   const badges = [];
-  badges.push(cp.signature
-    ? '<span class="anchor-badge ok">Signed</span>'
-    : '<span class="anchor-badge">Unsigned</span>');
+  if (cp.signatures && cp.signature) {
+    badges.push('<span class="anchor-badge ok key-transition" title="The first checkpoint signed with the hybrid keys, also signed with the old P-256 key so the change of keys is itself signed">Key transition</span>');
+  }
+  badges.push(cp.signatures
+    ? '<span class="anchor-badge ok" title="Signed with Ed25519 and the post-quantum ML-DSA-65; both must verify">Ed25519 + ML-DSA-65</span>'
+    : cp.signature
+      ? '<span class="anchor-badge ok" title="Signed with the log’s ECDSA P-256 key">P-256</span>'
+      : '<span class="anchor-badge">Unsigned</span>');
   if (cp.rekor_entry_uuid) {
     const url = safeUrl(`https://search.sigstore.dev/?uuid=${encodeURIComponent(cp.rekor_entry_uuid)}`);
     const idx = cp.rekor_log_index !== undefined && cp.rekor_log_index !== null ? ` · index ${fmtNum(cp.rekor_log_index)}` : '';
@@ -129,16 +143,35 @@ export function initConsistencyForm(checkpoints = []) {
   });
 }
 
-// The verifier key for the mirror's signed notes
+// The log's signing keys: the P-256 key, and the hybrid Ed25519 + ML-DSA-65 keys that sign
+// from the key transition on, plus the verifier keys for the mirror's signed notes
 export async function loadNoteKey() {
   const box = $('#noteKey');
   if (!box) return;
-  try {
-    const k = await fetchJSON('noteKey', '/api/v2/public-key');
-    if (!k.noteVerifierKey) return;
-    box.innerHTML = `<div class="fp-head"><span class="detail-label">Note verifier key</span>${copyBtnHtml(k.noteVerifierKey, 'note verifier key')}</div>
-      <code class="fp-value">${esc(k.noteVerifierKey)}</code>`;
-  } catch { /* optional */ }
+  let k;
+  try { k = await fetchJSON('noteKey', '/api/v2/public-key'); } catch { return; /* optional */ }
+  const lk = k.logKeys;
+  const t = k.keyTransition;
+  const keyRow = (label, value, what) => value ? `<div class="log-key">
+      <div class="fp-head"><span class="detail-label">${label}</span>${copyBtnHtml(value, what)}</div>
+      <code class="fp-value">${esc(value)}</code></div>` : '';
+  const hybrid = lk?.ed25519 || lk?.['ml-dsa-65'] ? `
+    <div class="log-keys-head">
+      <h3 class="subsection-title">Signing keys</h3>
+      <p class="text-sm c-secondary">${t
+        ? `Since checkpoint <a href="/api/v2/transparency/checkpoint/${num(t.checkpointId)}" target="_blank" rel="noopener">#${num(t.checkpointId)}</a>, the key transition, every checkpoint, tree head and release is signed with <strong>Ed25519</strong> and the post-quantum <strong>ML-DSA-65</strong>, and a verifier requires both. Earlier ones are signed with ECDSA P-256; the transition checkpoint carries both, so the change of keys is itself signed.`
+        : `The log signs with ECDSA P-256 today. Its hybrid keys, <strong>Ed25519</strong> and the post-quantum <strong>ML-DSA-65</strong>, are already published and pinned by the monitor: the first checkpoint signed with them becomes the key transition, and from then on a verifier requires both signatures.`}
+        <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/LOG_KEYS.md" target="_blank" rel="noopener">How the keys work</a></p>
+    </div>
+    <div class="log-keys">
+      ${keyRow('Ed25519 key ID (SHA-256)', lk.ed25519?.keyId, 'Ed25519 key ID')}
+      ${keyRow('ML-DSA-65 key ID (SHA-256)', lk['ml-dsa-65']?.keyId, 'ML-DSA-65 key ID')}
+    </div>` : '';
+  const notes = `<div class="log-keys">
+      ${keyRow(lk?.noteVerifierKey ? 'Note verifier key (P-256, before the transition)' : 'Note verifier key', k.noteVerifierKey, 'note verifier key')}
+      ${keyRow('Note verifier key (Ed25519, from the transition)', lk?.noteVerifierKey, 'Ed25519 note verifier key')}
+    </div>`;
+  box.innerHTML = hybrid + notes;
 }
 
 // ---- Watch a domain: feed links ----

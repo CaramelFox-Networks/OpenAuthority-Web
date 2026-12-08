@@ -17,7 +17,7 @@
     <a href="/api/v2/transparency/public-key" class="btn btn-secondary" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-lock"/></svg>Signing key</a>
     <a href="/api/v2/transparency/tree-head" class="btn btn-secondary" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-code"/></svg>Tree head JSON</a>
   </div>
-  <p class="text-sm c-secondary mt-1">The log is also published as <a href="https://github.com/C2SP/C2SP/blob/main/tlog-tiles.md" target="_blank" rel="noopener">C2SP tlog-tiles</a> at <a href="https://tlog.openauthority.dev/checkpoint" target="_blank" rel="noopener"><code>tlog.openauthority.dev</code></a>, so monitors and other tlog clients can follow it without this API. Its checkpoints are signed notes, verifiable with the note key below.</p>
+  <p class="text-sm c-secondary mt-1">The log is also published as <a href="https://github.com/C2SP/C2SP/blob/main/tlog-tiles.md" target="_blank" rel="noopener">C2SP tlog-tiles</a> at <a href="https://tlog.openauthority.dev/checkpoint" target="_blank" rel="noopener"><code>tlog.openauthority.dev</code></a>, so monitors and other tlog clients can follow it without this API. Its checkpoints are signed notes, verifiable with the note keys below.</p>
   <div id="noteKey" class="mt-05"></div>
   <div id="auditVerifyResult" class="mt-1" aria-live="polite"></div>
 </div>
@@ -78,7 +78,7 @@
   <div class="card-header"><h2 class="card-title">Verify it yourself</h2><p class="card-description">The integrity check above is the operator checking itself. Independent verification is what counts.</p></div>
   <ol class="verify-steps">
     <li>Download the full log with <a href="/api/v2/audit/export?format=json">Export JSON</a>. Each entry's leaf hash is <code>SHA-256(0x00 || JCS(entry))</code>, using RFC 8785 canonical JSON.</li>
-    <li>Rebuild the RFC 6962 tree and compare its root with every checkpoint. Check each checkpoint's ECDSA P-256 signature with the <a href="/api/v2/transparency/public-key" target="_blank" rel="noopener">signing key</a>, and its chain to the previous one.</li>
+    <li>Rebuild the RFC 6962 tree and compare its root with every checkpoint. Check each checkpoint's signature with the <a href="/api/v2/transparency/public-key" target="_blank" rel="noopener">signing keys</a>: ECDSA P-256 up to the key transition, and from it on both Ed25519 and ML-DSA-65 (<code>logKeys</code>), which must both verify. Then check its chain to the previous one.</li>
     <li>Look up each checkpoint's Rekor entry and confirm it records the same checkpoint hash.</li>
     <li>Follow the static mirror at <code>tlog.openauthority.dev</code> with any C2SP tlog client, or check it with the monitor's <code>oa_tiles.py</code> (<a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/TLOG_MIRROR.md" target="_blank" rel="noopener">mirror format</a>).</li>
     <li>Or run the <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/README.md" target="_blank" rel="noopener">independent monitor</a>, which does all of this, re-checks the raw DNS and RDAP evidence, and validates DNSSEC to the root.</li>

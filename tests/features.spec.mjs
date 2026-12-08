@@ -244,3 +244,78 @@ test('enroll: a key shared by several CAs offers a choice and re-enrolls the cho
   expect(sent).toContain('name="ca_id"');
   expect(sent).toMatch(/name="ca_id"\r\n\r\n2\r\n/);
 });
+
+// ------------------------------------------------------------------ OpenAuthority 3.0
+
+test('weak DNSSEC: badge, dialog detail and weak links', async ({ page }) => {
+  await page.goto('/#certificates');
+  await page.waitForLoadState('networkidle');
+  const evil = page.locator('.cert-item', { hasText: 'Evil' }).locator('.cert-badges');
+  await expect(evil.locator('.ca-badge', { hasText: 'DNSSEC · weak' })).toBeVisible();
+  await expect(evil.locator('.ca-badge', { hasText: /^DNSSEC$/ })).toHaveCount(0);
+  await page.goto('/#ca/1');
+  await expect(page.locator('#certModal .weak-links')).toContainText('RSA/SHA-1 (algorithm 7)');
+  await page.goto('/#ca/6');
+  await expect(page.locator('#certModal')).toContainText('own zone signs with a weak algorithm');
+  await expect(page.locator('#certModal .event-badge', { hasText: 'weak algorithm' })).toBeVisible();
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+});
+
+test('evidence viewer flags weak DNSSEC algorithms and weak links', async ({ page }) => {
+  const hash = '388b5c578b33a0ca3509065a1eb5ea2d86389aa968ff754cec574bfb0c0b0142';
+  await page.route(`**/api/v2/evidence/${hash}`, async route => {
+    const doc = JSON.parse(fs.readFileSync(new URL(`./evidence/${hash}.json`, import.meta.url), 'utf8'));
+    doc.dnssec = { status: 'weak', detail: 'weak', weak_links: [{ zone: 'com', problem: 'ECDSA P-256 (algorithm 13)' }] };
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(doc) });
+  });
+  await page.goto(`/#evidence/${hash}`);
+  const view = page.locator('#evidenceView');
+  await expect(view.locator('.event-badge', { hasText: 'weak algorithm' })).toBeVisible();
+  const com = view.locator('.chain-zone').filter({ has: page.locator('.chain-zone-name', { hasText: /^\s*com\s*$/ }) });
+  await expect(com.locator('.weak-links')).toContainText('ECDSA P-256');
+  await expect(view.locator('.chain-list .weak-alg').first()).toContainText('ECDSAP256SHA256, weak');
+});
+
+test('transparency: hybrid signing keys and the key transition', async ({ page }) => {
+  await page.goto('/#audit');
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('#treeHead')).toContainText('Ed25519 + ML-DSA-65');
+  await expect(page.locator('#noteKey')).toContainText('Since checkpoint #411, the key transition');
+  await expect(page.locator('#noteKey')).toContainText('35'.repeat(32));
+  await expect(page.locator('#noteKey')).toContainText('Note verifier key (Ed25519, from the transition)');
+  const cps = page.locator('.checkpoint');
+  await expect(cps.nth(0).locator('.anchor-badge', { hasText: 'Ed25519 + ML-DSA-65' })).toBeVisible();
+  await expect(cps.nth(1).locator('.anchor-badge', { hasText: 'Key transition' })).toBeVisible();
+  await expect(cps.nth(2).locator('.anchor-badge', { hasText: 'P-256' })).toBeVisible();
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+});
+
+test('transparency: before the key transition the hybrid keys are shown as pending', async ({ page }) => {
+  await page.route('**/api/v2/public-key', async route => {
+    const r = await route.fetch(); const d = await r.json();
+    route.fulfill({ response: r, body: JSON.stringify({ ...d, keyTransition: null }) });
+  });
+  await page.goto('/#audit');
+  await expect(page.locator('#noteKey')).toContainText('The log signs with ECDSA P-256 today');
+});
+
+test('CA key policy: RSA >= 3072 or ECDSA P-384 only', async ({ page }) => {
+  await page.goto('/');
+  const r = await page.evaluate(async () => {
+    const { weakKeyReason } = await import('/js/badges.js');
+    return {
+      rsa4096: weakKeyReason({ type: 'RSA', bits: 4096, signature_algorithm: 'sha256WithRSAEncryption' }),
+      rsa2048: weakKeyReason({ type: 'RSA', bits: 2048, signature_algorithm: 'sha256WithRSAEncryption' }),
+      rsaSha1: weakKeyReason({ type: 'RSA', bits: 4096, signature_algorithm: 'sha1WithRSAEncryption' }),
+      p384: weakKeyReason({ type: 'EC', curve: 'P-384', signature_algorithm: 'ecdsa-with-SHA384' }),
+      p256: weakKeyReason({ type: 'EC', curve: 'P-256', signature_algorithm: 'ecdsa-with-SHA256' }),
+      ed25519: weakKeyReason({ type: 'Ed25519', signature_algorithm: 'Ed25519' })
+    };
+  });
+  expect(r.rsa4096).toBe('');
+  expect(r.p384).toBe('');
+  expect(r.rsa2048).toContain('under 3072 bits');
+  expect(r.rsaSha1).toContain('sha1WithRSAEncryption');
+  expect(r.p256).toContain('only P-384 is allowed');
+  expect(r.ed25519).toContain('only RSA and ECDSA P-384');
+});

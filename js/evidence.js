@@ -16,7 +16,8 @@
 // validated by the API at check time and again by the independent monitor.
 
 import { startRequest, finishRequest, isAbort } from './api.js';
-import { dnssecState } from './dnssec.js';
+import { weakLinksHtml } from './badges.js';
+import { dnssecState, weakLinks } from './dnssec.js';
 import { DNSSEC_ALGORITHMS, decodeDnsMessage } from './dnswire.js';
 import { parseHash } from './router.js';
 import { $, copyBtnHtml, errorHtml, esc, extractCN, failHtml, fmtDateTime, fmtNum, num, shortHash, spinnerHtml, timeHtml } from './util.js';
@@ -171,7 +172,8 @@ function dnsEvidenceHtml(doc) {
       <div class="kv"><div class="detail-label">Independent resolvers</div><div class="kv-value big">${agreeing.size} of ${new Set(independent.map(r => r.resolver)).size}</div>
         <div class="kv-note">returned the record; at least 2 must agree</div></div>
       <div class="kv"><div class="detail-label">DNSSEC</div><div class="kv-value">${ds ? `<span class="event-badge tone-${esc(ds.tone)}">${esc(ds.label)}</span>` : '<span class="c-tertiary">Not recorded</span>'}</div>
-        ${doc.dnssec?.detail ? `<div class="kv-note">${esc(doc.dnssec.detail)}</div>` : ''}</div>
+        ${doc.dnssec?.detail ? `<div class="kv-note">${esc(doc.dnssec.detail)}</div>` : ''}
+        ${weakLinksHtml(weakLinks(doc.dnssec?.weak_links))}</div>
       <div class="kv kv-wide"><div class="detail-label">Expected record ${copyBtnHtml(expected, 'expected record')}</div>
         <code class="kv-hash">_openauthority.${esc(doc.domain)}. TXT "${esc(expected)}"</code>
         <div class="kv-note">at <code>_openauthority.${esc(doc.domain)}</code>, or at <code>${esc(doc.domain)}</code> itself</div></div>
@@ -228,7 +230,10 @@ function chainHtml(doc, responses) {
     zones.set(c.name, z);
   }
   const signer = responses.flatMap(r => (r.msg?.answers || []).filter(a => a.type === 'RRSIG' && a.covered === 'TXT'))[0];
-  const keyLabel = k => `${esc(k.role)} ${esc(k.keyTag)} <span class="c-tertiary">(${esc(DNSSEC_ALGORITHMS[k.algorithm] || `alg ${k.algorithm}`)})</span>`;
+  // Algorithms the API treats as weak (src/dnssec.ts): DSA, RSA/SHA-1, GOST, ECDSA P-256
+  const WEAK_ALGS = new Set([3, 5, 6, 7, 12, 13]);
+  const keyLabel = k => `${esc(k.role)} ${esc(k.keyTag)} <span class="${WEAK_ALGS.has(k.algorithm) ? 'weak-alg' : 'c-tertiary'}"${WEAK_ALGS.has(k.algorithm) ? ' title="A weak DNSSEC algorithm"' : ''}>(${esc(DNSSEC_ALGORITHMS[k.algorithm] || `alg ${k.algorithm}`)}${WEAK_ALGS.has(k.algorithm) ? ', weak' : ''})</span>`;
+  const weak = weakLinks(doc.dnssec?.weak_links);
 
   const steps = [...zones.values()].filter(z => z.dnskey.length || z.ds.length || z.errors.length).map(z => {
     const vouched = z.ds.length ? z.ds.map(d => {
@@ -242,6 +247,7 @@ function chainHtml(doc, responses) {
         ${z.dnskey.length ? `<div>Keys: ${z.dnskey.map(keyLabel).join(', ')}</div>` : ''}
         ${signs}
         ${vouched ? `<div class="kv-note">${vouched}</div>` : ''}
+        ${weakLinksHtml(weak.filter(w => sameName(w.zone, z.name)))}
         ${z.errors.map(e => `<div class="cell-note">${esc(e)}</div>`).join('')}
       </div></li>`;
   }).join('');

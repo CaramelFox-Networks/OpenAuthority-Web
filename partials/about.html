@@ -48,7 +48,7 @@
   <ul class="c-secondary pl-125">
     <li><strong>Constrained authority scope:</strong> Every CA is limited to explicitly eligible domains through mandatory name constraints, reducing unnecessary issuance authority.</li>
     <li><strong>Known limitation, IP addresses:</strong> IP constraints are optional, so a CA that lists no IP ranges can sign for any IP address. Private ranges can't be validated publicly, and exploiting an IP certificate requires control of the network path, which is a bigger problem in itself, so IP validation is outside the project's scope. <a href="#faq?q=ip-addresses" class="c-primary">More in the FAQ</a>.</li>
-    <li><strong>Continuous eligibility verification:</strong> Domain eligibility is re-validated every 6 to 24 hours through DNS (and RDAP for IP ranges). A CA leaves exports after 48 hours without a successful check and is revoked after 3 consecutive failures.</li>
+    <li><strong>Continuous eligibility verification:</strong> Domain eligibility is re-validated every 6 to 24 hours through DNS (and RDAP for IP ranges). A CA leaves releases when any of its domains or IP ranges goes 48 hours without a successful check, and is revoked after 3 consecutive failures.</li>
     <li><strong>Minimal attack surface:</strong> No user accounts, no passwords, no database of personal information. Infrastructure runs on Cloudflare's edge network.</li>
     <li><strong>Full audit trail:</strong> Every check and status change is an entry in an append-only RFC 6962 transparency log, with the raw DNS and RDAP evidence kept for each check.</li>
     <li><strong>Verifiable releases:</strong> Trust store exports are derived from the log, signed and reproducible, so anyone can check what was included and why.</li>

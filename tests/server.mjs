@@ -114,7 +114,7 @@ function api(req, res, url) {
     return json(res, {
       release: { id: F.RELEASE_ID, release_format: 4, generatedAt: '2026-12-05T00:00:00.000Z', contentHash: 'cc'.repeat(32), checkpoint: { id: 410, treeSize: 1150 } },
       certificates: F.RELEASE_CERTS.map(c => ({ ca_id: c.ca_id, fingerprint_sha256: c.fingerprint_sha256, subject: c.subject,
-        ip_scope: c.ip_scope, trust_purposes: c.trust_purposes, dnssec: { status: c.dnssec.status } })),
+        ip_scope: c.ip_scope, trust_purposes: c.trust_purposes, dnssec: c.dnssec })),
       excluded: F.RELEASE_EXCLUDED
     });
   }
