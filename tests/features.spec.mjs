@@ -57,6 +57,10 @@ test('pre-check shows re-enrollment and rate limits', async ({ page }) => {
   await page.click('#precheckBtn');
   await expect(page.locator('#precheckResult')).toContainText('this will re-enroll CA #1');
 
+  reply = { ok: true, outcome: 'reinstatement', reinstates: 2, checks: [{ check: 'trust-store', status: 'pass', message: 'Re-verifies CA 2.' }], dnsRecords: [] };
+  await page.click('#precheckBtn');
+  await expect(page.locator('#precheckResult')).toContainText('CA #2 was revoked after failed checks');
+
   await page.unroute('**/api/v2/precheck');
   await page.route('**/api/v2/precheck', route => route.fulfill({ status: 429, headers: { 'Retry-After': '1200' }, json: { error: 'Rate limit' } }));
   await page.click('#precheckBtn');

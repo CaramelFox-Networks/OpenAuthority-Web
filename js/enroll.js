@@ -334,6 +334,8 @@ export function precheckReportHtml(report) {
   const failures = checks.filter(c => c.status === 'fail').length;
   const headline = report.outcome === 'reenrollment'
     ? `Ready: this will re-enroll <a href="#ca/${num(report.reenrolls)}" data-id="${num(report.reenrolls)}">CA #${num(report.reenrolls)}</a> with the reissued certificate.`
+    : report.outcome === 'reinstatement'
+      ? `Ready: <a href="#ca/${num(report.reinstates)}" data-id="${num(report.reinstates)}">CA #${num(report.reinstates)}</a> was revoked after failed checks. Uploading it again re-runs them, and it returns on probation.`
     : report.ok
       ? 'Ready to enroll: every check passed.'
       : `Not ready: ${failures} check${failures === 1 ? '' : 's'} failed. Each one says how to fix it.`;
