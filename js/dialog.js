@@ -170,7 +170,8 @@ export async function loadCertificateDetails(id) {
 
   const checks = num(c.successful_verification_count ?? c.total_successful_verifications);
   const vProg = Math.min(100, (checks / PROBATION_CHECKS) * 100);
-  const days = Math.max(0, Math.floor((Date.now() - new Date(c.created_at).getTime()) / 86400000));
+  // Probation runs from probation_started_at: enrollment, or a reinstatement after failed checks, which starts it over
+  const days = Math.max(0, Math.floor((Date.now() - new Date(c.probation_started_at || c.created_at).getTime()) / 86400000));
   const dProg = Math.min(100, (days / PROBATION_DAYS) * 100);
   const failures = num(c.consecutive_failures);
   const log = Array.isArray(c.audit_log) ? c.audit_log : [];

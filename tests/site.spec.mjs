@@ -101,6 +101,13 @@ test('certificate dialog: deep link, focus trap, Back and Escape', async ({ page
   await expect(page.locator('#certModal')).toBeHidden();
 });
 
+test('certificate dialog: probation days count from probation_started_at', async ({ page }) => {
+  await page.goto('/#ca/5');
+  await expect(page.locator('#modalCertName')).toHaveText('Probe Root');
+  await expect(page.locator('.eligibility-box')).toContainText('1/7 days');
+  await expect(page.locator('.eligibility-box')).toContainText('12/28 passed');
+});
+
 // ------------------------------------------------------------------ trust store
 
 test('trust store shows the right badges for each CA', async ({ page }) => {

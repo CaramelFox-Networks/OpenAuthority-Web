@@ -36,7 +36,9 @@ export const CAS = [
   ca(2, 'Open Root', { ip_scope: 'unconstrained', key: { type: 'EC', curve: 'P-384', signature_algorithm: 'ecdsa-with-SHA384' } }),
   ca(3, 'Failing Root', { consecutive_failures: 2, last_success_at: iso(now - 3 * D) }),
   ca(4, 'Weak Root', { not_after: iso(now + 30 * D), key: { type: 'RSA', bits: 1024, signature_algorithm: `sha1WithRSAEncryption${XSS}` } }),
-  ca(5, 'Probe Root', { status: 'probationary', successful_verification_count: 12, created_at: iso(now - 3 * D) }),
+  // Reinstated a day ago after a revocation for failed checks: probation started over then
+  ca(5, 'Probe Root', { status: 'probationary', successful_verification_count: 12, created_at: iso(now - 3 * D),
+                        probation_started_at: iso(now - 1.5 * D) }),
   ca(6, `Evil ${XSS}`, { ip_scope: 'unconstrained', name_constraints_dns: [`evil.example${XSS}`] }),
   // Healthy Root's previous certificate: re-enrolled as CA 1, so superseded (not listed)
   ca(7, 'Healthy Root', { status: 'superseded', superseded_by: 1, ip_scope: 'permitted', name_constraints_ip: ['192.0.2.0/24'] })
