@@ -121,10 +121,15 @@ export function reenrollmentHtml(c, log) {
     </div></div>`;
   }
   if (c.reenrolled_from) {
-    const when = log.find(l => l.check_type === 'certificate_reenrolled' && num(l.ca_id) === num(c.id))?.checked_at;
+    const entry = log.find(l => l.check_type === 'certificate_reenrolled' && num(l.ca_id) === num(c.id));
+    const when = entry?.checked_at;
+    // A CA re-enrolled while still probationary starts probation over (its log entry says so)
+    const restarted = /probation starts over/.test(entry?.details || '');
     return `<div class="message message-info"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><div>
       <div class="fw-600">Re-enrolled from <a href="#ca/${num(c.reenrolled_from)}" data-id="${num(c.reenrolled_from)}">CA #${num(c.reenrolled_from)}</a>${when ? ` on ${fmtDate(when)}` : ''}.</div>
-      <div class="text-sm">The CA replaced its certificate with a reissue using the same key. Its status, probation progress and history carried over; entries from the previous certificate are marked below.</div>
+      <div class="text-sm">The CA replaced its certificate with a reissue using the same key. ${restarted
+        ? 'It was still probationary, so its probation started over; its history carried over'
+        : 'Its status, probation progress and history carried over'}; entries from the previous certificate are marked below.</div>
     </div></div>`;
   }
   return '';
@@ -170,7 +175,8 @@ export async function loadCertificateDetails(id) {
 
   const checks = num(c.successful_verification_count ?? c.total_successful_verifications);
   const vProg = Math.min(100, (checks / PROBATION_CHECKS) * 100);
-  const days = Math.max(0, Math.floor((Date.now() - new Date(c.created_at).getTime()) / 86400000));
+  // Probation runs from probation_started_at: enrollment, or a reinstatement after failed checks, which starts it over
+  const days = Math.max(0, Math.floor((Date.now() - new Date(c.probation_started_at || c.created_at).getTime()) / 86400000));
   const dProg = Math.min(100, (days / PROBATION_DAYS) * 100);
   const failures = num(c.consecutive_failures);
   const log = Array.isArray(c.audit_log) ? c.audit_log : [];
