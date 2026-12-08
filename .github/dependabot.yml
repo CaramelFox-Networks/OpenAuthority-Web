@@ -1,0 +1,25 @@
+# Dependency updates. The cooldown keeps Dependabot from proposing a version until it has been public for two
+# weeks, the same rule the OpenAuthority repository follows, so a compromised release has time to be noticed and
+# pulled. Everything here is a development dependency: the site itself has no build step and no packages.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      npm-development:
+        dependency-type: development
+
+  # Actions are pinned to commit SHAs; Dependabot updates the SHA and its version comment together
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      actions:
+        patterns: ["*"]
