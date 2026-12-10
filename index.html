@@ -144,19 +144,22 @@
         <div class="section-header"><h2>How it works</h2><p>A CA joins with a name-constrained root and a DNS record, and stays only while it keeps proving it.</p></div>
         <div class="how-grid">
           <ol class="steps">
-            <li class="step"><div class="step-number">1</div><div class="step-content"><h3>Constrain the root</h3><p>Generate a root CA with a <strong>critical</strong> Name Constraints extension listing the domains (and IP ranges) it may sign for.</p></div></li>
+            <li class="step"><div class="step-number">1</div><div class="step-content"><h3>Constrain the root</h3><p>Generate a root CA with a <strong>critical</strong> Name Constraints extension that permits your domains <strong>and excludes every IP address</strong> (or permits only IP ranges you can prove through RDAP). Constraining DNS names alone leaves IP addresses open: such a CA can sign for any IP, and the default <a href="#faq?q=ip-addresses">strict trust store</a> leaves it out.</p></div></li>
             <li class="step"><div class="step-number">2</div><div class="step-content"><h3>Prove control through DNS</h3><p>Publish the CA's SHA-512 fingerprint in a TXT record at <code>_openauthority.yourdomain.com</code>. Two independent resolvers must see it.</p></div></li>
             <li class="step"><div class="step-number">3</div><div class="step-content"><h3>Pass probation</h3><p>The CA is checked every 6 hours and needs 7 days and 28 successful checks to become active.</p></div></li>
             <li class="step"><div class="step-number">4</div><div class="step-content"><h3>Stay verified</h3><p>Active CAs are re-checked daily; three failures in a row revoke one. Each signed release includes only CAs checked within 48 hours.</p></div></li>
           </ol>
-          <figure class="hero-spec" aria-label="Example: a name-constrained root CA and its DNS verification record">
+          <figure class="hero-spec" aria-label="Example: a root CA constrained to its domains with every IP address excluded, and its DNS verification record">
             <figcaption class="spec-head"><span class="spec-dots" aria-hidden="true"><span></span><span></span><span></span></span>example-enrollment</figcaption>
-<pre tabindex="0" class="spec-body"><span class="tok-c"># 1 · Root CA, scoped to your namespace</span>
+<pre tabindex="0" class="spec-body"><span class="tok-c"># 1 · Root CA: your domains, and no IP addresses</span>
 X509v3 Basic Constraints: <span class="tok-k">critical</span>
     CA:TRUE
 X509v3 Name Constraints: <span class="tok-k">critical</span>
     Permitted:
       DNS:<span class="tok-v">example.com</span>
+    Excluded:
+      IP:<span class="tok-w">0.0.0.0/0.0.0.0</span>
+      IP:<span class="tok-w">0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0</span>
 
 <span class="tok-c"># 2 · Prove control through DNS</span>
 _openauthority.example.com.  TXT
