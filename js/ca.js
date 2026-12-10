@@ -1,5 +1,5 @@
 /*
- * OpenAuthority: Certificate dialog and its history
+ * OpenAuthority: A CA's page and its history
  * Copyright (C) 2026 CaramelFox Networks LLC
  *
  * This program is free software: you can redistribute it and/or modify
@@ -11,79 +11,28 @@
  */
 
 import { abortRequest, fetchJSON, isAbort } from './api.js';
-import { dnssecBadgeHtml, dnssecSectionHtml, healthBadges, keyLabel, releaseBadges } from './badges.js';
+import { dnssecBadgeHtml, dnssecSectionHtml, healthBadges, keyLabel, releaseBadges, sigHash } from './badges.js';
 import { caDnssec, releaseInfo } from './dnssec.js';
 import { entryLinksHtml, entryTargetHtml, eventLabelHtml, eventResultHtml } from './log.js';
-import { saveScrollPosition } from './router.js';
-import { $, $$, MAX_CONSECUTIVE_FAILURES, PROBATION_CHECKS, PROBATION_DAYS, constraintTagsHtml, copyBtnHtml, cssToken, errorHtml, esc, extractCN, failHtml, fmtDate, fmtDateTime, fmtNum, num, shortHash, spinnerHtml, timeHtml } from './util.js';
+import { $, MAX_CONSECUTIVE_FAILURES, PROBATION_CHECKS, PROBATION_DAYS, constraintTagsHtml, copyBtnHtml, cssToken, errorHtml, esc, extractCN, failHtml, fmtDate, fmtDateTime, fmtNum, num, shortHash, spinnerHtml, timeHtml } from './util.js';
 // ============================================
-// MODAL
+// CA PAGE (#ca/<id>)
 // ============================================
 
-export let modalReturnFocus = null;
 export let currentCert = null;
+let shownId = null;
 
-export const isModalOpen = () => $('#certModal')?.style.display === 'flex';
-
-// User opened a CA from the list: give it its own history entry (#ca/<id>)
-export function openCertModal(id) {
-  saveScrollPosition();
-  history.pushState({ tab: 'certificates', modal: true }, '', '#ca/' + num(id));
-  showCertModal(id);
-}
-
-export function showCertModal(id) {
-  const modal = $('#certModal');
-  if (!isModalOpen()) {
-    modalReturnFocus = document.activeElement;
-    modal.style.display = 'flex';
-    document.body.style.overflow = 'hidden';
-  }
-  $('#modalCloseBtn').focus();
+// Show a CA's page. Called by the router whenever the address is #ca/<id>.
+export function showCaPage(id) {
+  if (shownId === String(id) && currentCert) return;
+  shownId = String(id);
   loadCertificateDetails(id);
 }
 
-// Hide without touching history (used when the route changes)
-export function hideCertModal() {
+// Leaving the page stops a load still in flight
+export function leaveCaPage() {
   abortRequest('certDetail');
-  if (!isModalOpen()) return;
-  $('#certModal').style.display = 'none';
-  document.body.style.overflow = '';
-  currentCert = null;
-  if (modalReturnFocus?.isConnected) modalReturnFocus.focus({ preventScroll: true });
-  modalReturnFocus = null;
-}
-
-// User closed the dialog: leave #ca/<id> too
-export function closeCertModal() {
-  if (!isModalOpen()) return;
-  if (/^#ca\//.test(window.location.hash)) {
-    if (history.state?.modal) {
-      history.back(); // the hashchange handler hides the dialog
-      return;
-    }
-    history.replaceState({ tab: 'certificates' }, '', '#certificates');
-  }
-  hideCertModal();
-}
-
-// Keep keyboard focus inside the open dialog
-export function trapModalFocus(e) {
-  const focusable = $$('#certModal a[href], #certModal button:not([disabled]), #certModal [tabindex]:not([tabindex="-1"])')
-    .filter(el => el.offsetParent !== null);
-  if (!focusable.length) return;
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
-  if (e.shiftKey && document.activeElement === first) {
-    e.preventDefault();
-    last.focus();
-  } else if (!e.shiftKey && document.activeElement === last) {
-    e.preventDefault();
-    first.focus();
-  } else if (!$('#certModal').contains(document.activeElement)) {
-    e.preventDefault();
-    first.focus();
-  }
+  shownId = null;
 }
 
 export function downloadCurrentPem() {
@@ -154,10 +103,13 @@ export function ipScopeNoteHtml(c) {
 }
 
 export async function loadCertificateDetails(id) {
-  const content = $('#modalContent');
-  const title = $('#modalCertName');
+  const content = $('#caContent');
+  const title = $('#caTitle');
+  if (!content || !title) return;
 
-  title.textContent = 'Certificate Details';
+  title.textContent = 'Certificate authority';
+  $('#caSubject').textContent = '';
+  $('#caStatus').innerHTML = '';
   content.innerHTML = spinnerHtml('Loading certificate details...');
   currentCert = null;
 
@@ -171,7 +123,12 @@ export async function loadCertificateDetails(id) {
   }
 
   currentCert = c;
-  title.textContent = extractCN(c.subject);
+  const name = extractCN(c.subject);
+  title.textContent = name;
+  document.title = `${name} | OpenAuthority`;
+  $('#caSubject').textContent = c.subject || '';
+  const status = String(c.status || '');
+  $('#caStatus').innerHTML = `<span class="status-badge status-${cssToken(status)}">${esc(status.charAt(0).toUpperCase() + status.slice(1))}</span>`;
 
   const checks = num(c.successful_verification_count ?? c.total_successful_verifications);
   const vProg = Math.min(100, (checks / PROBATION_CHECKS) * 100);
@@ -186,59 +143,74 @@ export async function loadCertificateDetails(id) {
   const health = healthBadges(c);
   content.innerHTML = `
     ${reenrollmentHtml(c, log)}
-    <div class="cert-badges dialog-badges"><span class="badge-slot" id="dialogReleaseBadges"></span>${health.join('')}</div>
-    <div class="detail-grid">
-      <div class="detail-item"><div class="detail-label">Status</div><div class="detail-value"><span class="status-badge status-${cssToken(c.status)}">${esc(c.status)}</span></div></div>
-      <div class="detail-item"><div class="detail-label">Trust store</div><div class="detail-value">${exportStatusHtml(c)}</div></div>
-      <div class="detail-item"><div class="detail-label">Failed checks in a row</div><div class="detail-value${failures ? ' c-danger' : ''}">${failures} of ${MAX_CONSECUTIVE_FAILURES}</div></div>
-      <div class="detail-item"><div class="detail-label">Enrolled</div><div class="detail-value">${fmtDateTime(c.first_seen || c.created_at)}</div></div>
-      <div class="detail-item"><div class="detail-label">Last successful check</div><div class="detail-value">${(c.last_success_at || c.last_verified) ? timeHtml(c.last_success_at || c.last_verified) : 'None yet'}</div></div>
-      <div class="detail-item"><div class="detail-label">Next check</div><div class="detail-value">${c.next_verification ? timeHtml(c.next_verification) : 'Pending'}</div></div>
-      <div class="detail-item"><div class="detail-label">Checks</div><div class="detail-value">${fmtNum(c.total_successful_verifications)} passed · ${fmtNum(c.total_failed_verifications)} failed</div></div>
-      <div class="detail-item"><div class="detail-label">Valid from</div><div class="detail-value">${fmtDate(c.not_before)}</div></div>
-      <div class="detail-item"><div class="detail-label">Valid until</div><div class="detail-value">${fmtDate(c.not_after)}</div></div>
-    </div>
-    ${c.status === 'probationary' ? `
-      <div class="eligibility-box${dProg >= 100 && vProg >= 100 ? ' eligible' : ''}">
-        <div class="eligibility-title">${dProg >= 100 && vProg >= 100 ? '✓ Ready for promotion' : 'Promotion progress'}</div>
-        <div class="progress-row"><span>Time</span><div class="progress-bar"><div class="progress-fill" data-width="${dProg}"></div></div><span>${Math.min(days, PROBATION_DAYS)}/${PROBATION_DAYS} days</span></div>
-        <div class="progress-row"><span>Checks</span><div class="progress-bar"><div class="progress-fill" data-width="${vProg}"></div></div><span>${Math.min(checks, PROBATION_CHECKS)}/${PROBATION_CHECKS} passed</span></div>
+    <div class="cert-badges ca-badges"><span class="badge-slot" id="caReleaseBadges"></span>${health.join('')}</div>
+    <div class="ca-layout">
+      <div class="ca-main">
+        <div class="detail-grid">
+          <div class="detail-item"><div class="detail-label">Trust store</div><div class="detail-value">${exportStatusHtml(c)}</div></div>
+          <div class="detail-item"><div class="detail-label">Failed checks in a row</div><div class="detail-value${failures ? ' c-danger' : ''}">${failures} of ${MAX_CONSECUTIVE_FAILURES}</div></div>
+          <div class="detail-item"><div class="detail-label">Checks</div><div class="detail-value">${fmtNum(c.total_successful_verifications)} passed · ${fmtNum(c.total_failed_verifications)} failed</div></div>
+          <div class="detail-item"><div class="detail-label">Last successful check</div><div class="detail-value">${(c.last_success_at || c.last_verified) ? timeHtml(c.last_success_at || c.last_verified) : 'None yet'}</div></div>
+          <div class="detail-item"><div class="detail-label">Next check</div><div class="detail-value">${c.next_verification ? timeHtml(c.next_verification) : 'Pending'}</div></div>
+          <div class="detail-item"><div class="detail-label">Enrolled</div><div class="detail-value">${fmtDateTime(c.first_seen || c.created_at)}</div></div>
+          <div class="detail-item"><div class="detail-label">Valid from</div><div class="detail-value">${fmtDate(c.not_before)}</div></div>
+          <div class="detail-item"><div class="detail-label">Valid until</div><div class="detail-value">${fmtDate(c.not_after)}</div></div>
+          <div class="detail-item"><div class="detail-label">Key</div><div class="detail-value">${c.key ? `${esc(keyLabel(c.key))}${sigHash(c.key) ? ` · ${esc(sigHash(c.key))}` : ''}` : '—'}</div></div>
+        </div>
+        ${c.status === 'probationary' ? `
+          <div class="eligibility-box${dProg >= 100 && vProg >= 100 ? ' eligible' : ''}">
+            <div class="eligibility-title">${dProg >= 100 && vProg >= 100 ? '✓ Ready for promotion' : 'Promotion progress'}</div>
+            <div class="progress-row"><span>Time</span><div class="progress-bar"><div class="progress-fill" data-width="${dProg}"></div></div><span>${Math.min(days, PROBATION_DAYS)}/${PROBATION_DAYS} days</span></div>
+            <div class="progress-row"><span>Checks</span><div class="progress-bar"><div class="progress-fill" data-width="${vProg}"></div></div><span>${Math.min(checks, PROBATION_CHECKS)}/${PROBATION_CHECKS} passed</span></div>
+          </div>
+        ` : ''}
+        <section class="ca-section">
+          <h2 class="ca-section-title">DNSSEC <span id="dnssecTitleBadge"></span></h2>
+          <div id="dnssecInfo">${spinnerHtml('Reading DNS check evidence...')}</div>
+        </section>
+        <section class="ca-section">
+          <div class="ca-section-head">
+            <h2 class="ca-section-title">History</h2>
+            <a class="text-sm" href="#audit?ca=${num(c.id)}">In the transparency log →</a>
+          </div>
+          <div class="table-wrapper">
+            <table class="cert-audit-table stack-table">
+              <thead><tr><th>Time</th><th>Event</th><th>Target</th><th>Result</th><th>Log</th></tr></thead>
+              <tbody id="certAuditBody"></tbody>
+            </table>
+          </div>
+          <div id="certAuditPagination" class="audit-pagination"></div>
+        </section>
       </div>
-    ` : ''}
-    <div class="cert-constraints mb-15">
-      <div class="cert-constraints-label">Name Constraints</div>
-      <div class="constraint-tags">${constraintTagsHtml(c)}</div>
-      ${ipScopeNoteHtml(c)}
-      ${domainFeedsHtml(c)}
-    </div>
-    <div class="modal-section-title">DNSSEC <span id="dnssecTitleBadge"></span></div>
-    <div id="dnssecInfo" class="mb-15">${spinnerHtml('Reading DNS check evidence...')}</div>
-    <div class="modal-section-title">Identity</div>
-    <div class="id-list mb-15">
-      ${identityRowHtml('Subject', c.subject)}
-      ${c.issuer && c.issuer !== c.subject ? identityRowHtml('Issuer', c.issuer) : ''}
-      ${identityRowHtml('Serial number', c.serial_number)}
-      ${c.key ? `<div class="id-row"><div class="detail-label">Key</div><div class="detail-value mono">${esc(keyLabel(c.key))} · ${esc(c.key.signature_algorithm)}</div></div>` : ''}
-      ${identityRowHtml('SHA-256 fingerprint', c.fingerprint_sha256)}
-      ${identityRowHtml('SHA-512 fingerprint', c.fingerprint_sha512)}
-    </div>
-    <div class="export-actions mb-15">
-      ${c.pem_data ? '<button type="button" class="btn btn-secondary" id="downloadPemBtn"><svg class="icon-sm" aria-hidden="true"><use href="#i-download"/></svg>Download certificate</button>' : ''}
-      <a class="btn btn-secondary" href="/api/v2/certificate/${num(c.id)}" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-code"/></svg>Raw JSON</a>
-    </div>
-    ${proof ? `
-      <div class="proof-box mb-15">
-        <div class="modal-section-title">In the transparency log</div>
-        <p class="text-sm c-secondary">The enrollment entry is leaf <strong>#${fmtNum(proof.leafIndex)}</strong> of a ${fmtNum(proof.treeSize)}-entry tree, proven by ${fmtNum((proof.siblings || []).length)} sibling hashes up to root <code>${shortHash(proof.root, 16)}</code>.</p>
-        ${addedEntry ? `<a class="text-sm" href="/api/v2/transparency/proof/${num(addedEntry.id)}" target="_blank" rel="noopener">View inclusion proof ↗</a>` : ''}
-      </div>` : ''}
-    <div class="modal-section-title">History</div>
-    <div class="table-wrapper">
-      <table class="cert-audit-table stack-table">
-        <thead><tr><th>Time</th><th>Event</th><th>Target</th><th>Result</th><th>Log</th></tr></thead>
-        <tbody id="certAuditBody"></tbody>
-      </table>
-      <div id="certAuditPagination" class="audit-pagination"></div>
+      <aside class="ca-side">
+        <section class="side-card">
+          <h2 class="ca-section-title">Name constraints</h2>
+          <div class="constraint-tags">${constraintTagsHtml(c)}</div>
+          ${ipScopeNoteHtml(c)}
+          ${domainFeedsHtml(c)}
+        </section>
+        <section class="side-card">
+          <h2 class="ca-section-title">Identity</h2>
+          <div class="id-list">
+            ${identityRowHtml('Subject', c.subject)}
+            ${c.issuer && c.issuer !== c.subject ? identityRowHtml('Issuer', c.issuer) : ''}
+            ${identityRowHtml('Serial number', c.serial_number)}
+            ${c.key ? `<div class="id-row"><div class="detail-label">Key</div><div class="detail-value mono">${esc(keyLabel(c.key))} · ${esc(c.key.signature_algorithm)}</div></div>` : ''}
+            ${identityRowHtml('SHA-256 fingerprint', c.fingerprint_sha256)}
+            ${identityRowHtml('SHA-512 fingerprint', c.fingerprint_sha512)}
+          </div>
+          <div class="export-actions mt-1">
+            ${c.pem_data ? '<button type="button" class="btn btn-secondary btn-sm" id="downloadPemBtn"><svg class="icon-sm" aria-hidden="true"><use href="#i-download"/></svg>Download certificate</button>' : ''}
+            <a class="btn btn-secondary btn-sm" href="/api/v2/certificate/${num(c.id)}" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-code"/></svg>Raw JSON</a>
+          </div>
+        </section>
+        ${proof ? `
+          <section class="side-card proof-box">
+            <h2 class="ca-section-title">In the transparency log</h2>
+            <p class="text-sm c-secondary">The enrollment entry is leaf <strong>#${fmtNum(proof.leafIndex)}</strong> of a ${fmtNum(proof.treeSize)}-entry tree, proven by ${fmtNum((proof.siblings || []).length)} sibling hashes up to root <code>${shortHash(proof.root, 16)}</code>.</p>
+            ${addedEntry ? `<a class="text-sm" href="/api/v2/transparency/proof/${num(addedEntry.id)}" target="_blank" rel="noopener">View inclusion proof ↗</a>` : ''}
+          </section>` : ''}
+      </aside>
     </div>`;
 
   // Widths are set through the CSSOM: a style attribute would need 'unsafe-inline' in the CSP
@@ -250,12 +222,12 @@ export async function loadCertificateDetails(id) {
   renderAuditPage();
 
   caDnssec(c.id, log).then(s => {
-    if (currentCert !== c) return; // the dialog moved on
+    if (currentCert !== c) return; // the page moved on
     $('#dnssecInfo').innerHTML = dnssecSectionHtml(s);
     $('#dnssecTitleBadge').innerHTML = dnssecBadgeHtml(s);
     releaseInfo().then(release => {
       if (currentCert !== c) return;
-      $('#dialogReleaseBadges').innerHTML = releaseBadges(c, s, release).join('');
+      $('#caReleaseBadges').innerHTML = releaseBadges(c, s, release).join('');
     });
   }).catch(() => {
     if (currentCert === c) $('#dnssecInfo').innerHTML = '<p class="text-sm c-secondary">Could not read the DNS check evidence.</p>';

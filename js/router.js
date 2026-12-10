@@ -11,18 +11,19 @@
  */
 
 import { certSearch, initCertControls, loadCertificates, syncCertViewFromHash } from './certificates.js';
-import { hideCertModal, showCertModal } from './dialog.js';
+import { leaveCaPage, showCaPage } from './ca.js';
 import { initUpload } from './enroll.js';
 import { loadEvidenceFromHash } from './evidence.js';
 import { openFaqFromHash } from './faq.js';
-import { initExportFilter, loadReleaseInfo } from './export.js';
-import { initConsistencyForm, initLogFilters, initWatchForm, loadAuditLog, loadCheckpoints, loadHealth, loadNoteKey, loadTreeHead, syncLogFilterFromHash } from './transparency.js';
+import { initExportFilter, initInstall, loadReleaseInfo } from './export.js';
+import { initAuditNav, initConsistencyForm, initLogFilters, initWatchForm, loadAuditLog, loadCheckpoints, loadHealth, loadNoteKey, loadTreeHead, syncLogFilterFromHash } from './transparency.js';
 import { $, $$, failHtml, spinnerHtml } from './util.js';
 // ============================================
 // STATE
 // ============================================
 
-export const loadedPartials = new Set(['home']);
+// The home page and a CA's page are part of index.html; the other views are partials
+export const loadedPartials = new Set(['home', 'ca']);
 
 // True once the visitor has moved within the site, so Back links can use history
 export let routedInApp = false;
@@ -33,18 +34,22 @@ export const tabTitles = {
   upload: 'Enroll CA | OpenAuthority',
   certificates: 'Trust Store | OpenAuthority',
   audit: 'Transparency | OpenAuthority',
-  export: 'Export | OpenAuthority',
+  install: 'Install | OpenAuthority',
   faq: 'FAQ | OpenAuthority',
-  developers: 'API | OpenAuthority',
+  developers: 'Docs | OpenAuthority',
   about: 'About | OpenAuthority',
-  evidence: 'Evidence | OpenAuthority'
+  evidence: 'Evidence | OpenAuthority',
+  ca: 'Trust Store | OpenAuthority'
 };
 
 // Valid tabs for routing
-export const validTabs = ['home', 'upload', 'certificates', 'audit', 'export', 'faq', 'developers', 'about', 'evidence'];
+export const validTabs = ['home', 'upload', 'certificates', 'audit', 'install', 'faq', 'developers', 'about', 'evidence', 'ca'];
+
+// Older and alternative addresses for a view: #export is now #install, the API page is Docs
+export const tabAliases = { export: 'install', docs: 'developers', api: 'developers' };
 
 // Views that are not in the navigation, and the tab highlighted while they show
-const navParent = { evidence: 'audit' };
+const navParent = { evidence: 'audit', ca: 'certificates' };
 
 // Platform detection
 export function detectPlatform() {
@@ -124,6 +129,7 @@ export function fetchPartial(name) {
 }
 
 export function prefetchPartial(name) {
+  name = tabAliases[name] || name;
   if (validTabs.includes(name) && !loadedPartials.has(name)) {
     fetchPartial(name).catch(() => {});
   }
@@ -171,6 +177,7 @@ export function initPartial(name) {
       loadCertificates();
       break;
     case 'audit':
+      initAuditNav();
       initLogFilters();
       loadHealth();
       loadNoteKey();
@@ -186,7 +193,8 @@ export function initPartial(name) {
     case 'evidence':
       loadEvidenceFromHash();
       break;
-    case 'export':
+    case 'install':
+      initInstall(detectPlatform());
       highlightRecommendedDownload();
       loadReleaseInfo();
       initExportFilter();
@@ -204,12 +212,13 @@ export function parseHash() {
   const raw = window.location.hash.slice(1);
   const [hash, query = ''] = raw.split('?');
   const ca = /^ca\/(\d+)$/.exec(hash);
-  if (ca) return { tab: 'certificates', caId: ca[1], params: new URLSearchParams() };
+  if (ca) return { tab: 'ca', caId: ca[1], params: new URLSearchParams() };
   const ev = /^evidence\/([0-9a-f]{64})$/i.exec(hash);
   if (ev || hash === 'evidence' || hash.startsWith('evidence/')) {
     return { tab: 'evidence', caId: null, evidence: ev ? ev[1].toLowerCase() : null, params: new URLSearchParams(query) };
   }
-  const known = validTabs.includes(hash);
+  if (tabAliases[hash]) return { tab: tabAliases[hash], caId: null, params: new URLSearchParams(query) };
+  const known = validTabs.includes(hash) && hash !== 'ca';
   return { tab: known ? hash : 'home', caId: null, params: new URLSearchParams(query), unknown: !known && hash !== '' ? hash : null };
 }
 
@@ -219,10 +228,9 @@ export async function routeFromHash({ restoreScrollY = null } = {}) {
   const { tab, caId, unknown } = parseHash();
   showNotFound(unknown);
   if (caId) {
-    if (!$('#certificates')?.classList.contains('active')) {
-      await switchTab('certificates', { keepHash: true, restoreScrollY });
-    }
-    showCertModal(caId);
+    await switchTab('ca', { keepHash: true, restoreScrollY });
+    showCaPage(caId);
+    if (restoreScrollY === null) $('#caTitle')?.focus({ preventScroll: true });
   } else if (tab === 'evidence') {
     await switchTab('evidence', { keepHash: true, restoreScrollY });
     if (loadedPartials.has('evidence')) loadEvidenceFromHash();
@@ -248,6 +256,7 @@ export function initRouter() {
 
 // Tab switching with routing
 export async function switchTab(tabName, { restoreScrollY = null, keepHash = false } = {}) {
+  tabName = tabAliases[tabName] || tabName;
   // Validate tab name
   if (!validTabs.includes(tabName)) {
     tabName = 'home';
@@ -268,8 +277,8 @@ export async function switchTab(tabName, { restoreScrollY = null, keepHash = fal
   // Update page title
   document.title = tabTitles[tabName] || 'OpenAuthority';
 
-  // Leaving the current view (including via Back) closes any open dialog/menu
-  hideCertModal();
+  // Leaving a CA's page (including via Back) stops its load; any view change closes the menu
+  if (tabName !== 'ca') leaveCaPage();
   setNavOpen(false);
 
   if (restoreScrollY === null) window.scrollTo(0, 0);
@@ -312,7 +321,18 @@ export function saveScrollPosition() {
   history.replaceState({ ...history.state, tab: getTabFromHash(), scrollY: window.scrollY }, '');
 }
 
+// Go to an address within the site that is more than a tab, such as #ca/<id>
+export function navigateToHash(hash) {
+  showNotFound(null);
+  setNavOpen(false);
+  saveScrollPosition();
+  history.pushState({}, '', hash);
+  routedInApp = true;
+  routeFromHash();
+}
+
 export function navigateTo(tabName) {
+  tabName = tabAliases[tabName] || tabName;
   showNotFound(null);
   setNavOpen(false);
   saveScrollPosition();

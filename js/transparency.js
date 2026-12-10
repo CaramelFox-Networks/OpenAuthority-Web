@@ -21,6 +21,32 @@ import { $, copyBtnHtml, errorHtml, esc, extractCN, failHtml, fmtDateTime, fmtNu
 // ============================================
 
 export let auditPage = 1, auditTotalPages = 1;
+
+// The section menu marks the section being read: the last one whose top has passed just below the header
+let auditNavFrame = 0;
+function markAuditSection() {
+  auditNavFrame = 0;
+  const links = [...document.querySelectorAll('#audit .section-nav [data-jump]')];
+  if (!links.length || !document.getElementById('audit')?.classList.contains('active')) return;
+  const line = (document.querySelector('.site-header')?.offsetHeight || 60) + 120;
+  let current = links[0];
+  for (const l of links) {
+    const top = document.getElementById(l.dataset.jump)?.getBoundingClientRect().top;
+    if (top !== undefined && top <= line) current = l;
+  }
+  // At the bottom of the page the last section is the one being read
+  if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) current = links[links.length - 1];
+  links.forEach(l => (l === current ? l.setAttribute('aria-current', 'true') : l.removeAttribute('aria-current')));
+}
+let auditNavBound = false;
+export function initAuditNav() {
+  if (!auditNavBound) {
+    auditNavBound = true;
+    window.addEventListener('scroll', () => { if (!auditNavFrame) auditNavFrame = requestAnimationFrame(markAuditSection); }, { passive: true });
+  }
+  markAuditSection();
+}
+
 export let checkpointPage = 1;
 
 export async function loadTreeHead() {
@@ -48,7 +74,7 @@ export async function loadTreeHead() {
 
 // Which key signed a checkpoint or tree head. From the key transition on, the log signs with
 // Ed25519 + ML-DSA-65 together; the transition checkpoint itself is also cross-signed with P-256.
-function sigLabel(p256, hybrid, algorithm) {
+export function sigLabel(p256, hybrid, algorithm) {
   if (hybrid && p256) return 'Ed25519 + ML-DSA-65, cross-signed P-256';
   if (hybrid) return 'Ed25519 + ML-DSA-65';
   if (p256) return esc(algorithm || 'ECDSA P-256');

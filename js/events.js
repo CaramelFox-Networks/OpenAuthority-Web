@@ -10,16 +10,16 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { findCertificate, loadCertificates, scheduleCertSearch, searchCertificates } from './certificates.js';
-import { closeCertModal, downloadCurrentPem, isModalOpen, loadCertificateDetails, openCertModal, trapModalFocus } from './dialog.js';
+import { findCertificate, loadCertificates, scheduleCertSearch, searchCertificates, setCertLayout } from './certificates.js';
+import { downloadCurrentPem, loadCertificateDetails } from './ca.js';
 import { checkDnsRecord, reenrollAs, renderDnsRecord } from './enroll.js';
 import { toggleFaqItem } from './faq.js';
 import { cycleTheme } from './theme.js';
-import { applyExportFilter, exportFilter, loadExportPreview, loadReleaseInfo } from './export.js';
+import { applyExportFilter, exportFilter, loadExportPreview, loadReleaseInfo, selectPlatform } from './export.js';
 import { loadEvidenceFromHash } from './evidence.js';
-import { loadPartial, navigateTo, partialCache, prefetchPartial, routedInApp, setNavOpen, validTabs } from './router.js';
+import { loadPartial, navigateTo, navigateToHash, partialCache, prefetchPartial, routedInApp, setNavOpen, validTabs } from './router.js';
 import { loadAuditLog, loadCheckpoints, loadHealth, loadTreeHead, verifyAuditLog } from './transparency.js';
-import { $, $$, cssToken } from './util.js';
+import { $, cssToken } from './util.js';
 // ============================================
 // EVENT DELEGATION
 // ============================================
@@ -85,13 +85,10 @@ document.addEventListener('click', e => {
     return;
   }
 
-  // Platform tabs
+  // Platform tabs: each .platform-group switches on its own
   const platformTab = e.target.closest('.platform-tab');
   if (platformTab) {
-    $$('.platform-tab').forEach(t => t.classList.remove('active'));
-    $$('.platform-content').forEach(c => c.classList.remove('active'));
-    platformTab.classList.add('active');
-    $(`.platform-content[data-platform="${cssToken(platformTab.dataset.platform)}"]`)?.classList.add('active');
+    selectPlatform(platformTab.closest('.platform-group') || document, platformTab.dataset.platform);
     return;
   }
 
@@ -102,16 +99,31 @@ document.addEventListener('click', e => {
     return;
   }
 
-  // Certificate cards and CA links point at #ca/<id>; open the dialog in place
-  const certItem = e.target.closest('a[data-id][href^="#ca/"]');
-  if (certItem && isPlainClick(e)) {
+  // CA links point at #ca/<id>: keep the scroll position of the page they were on, for Back
+  const caLink = e.target.closest('a[href^="#ca/"]');
+  if (caLink && isPlainClick(e) && /^#ca\/\d+$/.test(caLink.getAttribute('href'))) {
     e.preventDefault();
-    openCertModal(certItem.dataset.id);
+    navigateToHash(caLink.getAttribute('href'));
     return;
   }
 
-  // Evidence: Back returns to wherever the visitor came from in the site
-  if (e.target.closest('#evidenceBack') && isPlainClick(e) && routedInApp) {
+  // Trust Store table: a click anywhere on a row opens its CA
+  const certRow = e.target.closest('tr[data-ca-row]');
+  if (certRow && isPlainClick(e) && !e.target.closest('a, button')) {
+    navigateToHash(`#ca/${certRow.dataset.caRow}`);
+    return;
+  }
+
+  // In-page section links (Transparency's section menu) scroll without changing the route
+  const jump = e.target.closest('[data-jump]');
+  if (jump && isPlainClick(e)) {
+    e.preventDefault();
+    document.getElementById(jump.dataset.jump)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    return;
+  }
+
+  // Evidence and CA pages: Back returns to wherever the visitor came from in the site
+  if (e.target.closest('#evidenceBack, #caBack') && isPlainClick(e) && routedInApp) {
     e.preventDefault();
     history.back();
     return;
@@ -143,15 +155,16 @@ document.addEventListener('click', e => {
     return;
   }
 
-  // Modal close
-  if (e.target.matches('.modal-overlay') || e.target.closest('#modalCloseBtn')) {
-    closeCertModal();
-    return;
-  }
-
   // Verify audit button
   if (e.target.closest('#verifyAuditBtn')) {
     verifyAuditLog();
+    return;
+  }
+
+  // Trust Store layout: table or cards
+  const layoutBtn = e.target.closest('[data-cert-layout]');
+  if (layoutBtn) {
+    setCertLayout(layoutBtn.dataset.certLayout);
     return;
   }
 
@@ -199,11 +212,7 @@ document.addEventListener('pointerover', prefetchFromEvent);
 document.addEventListener('focusin', prefetchFromEvent);
 
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    if (isModalOpen()) closeCertModal();
-    setNavOpen(false);
-  }
-  if (e.key === 'Tab' && isModalOpen()) trapModalFocus(e);
+  if (e.key === 'Escape') setNavOpen(false);
   if (e.key === 'Enter' && e.target.matches('#certSearch')) searchCertificates();
   if (e.key === 'Enter' && e.target.matches('#dnsDomain')) {
     e.preventDefault();

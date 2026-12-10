@@ -1,14 +1,41 @@
-<div class="section-header"><h1>API for developers</h1><p>Everything this website shows comes from a public, documented API. Use it to automate enrollment checks, follow the trust store, or verify the log yourself.</p></div>
+<header class="page-head">
+  <div class="page-head-main">
+    <h1>Docs</h1>
+    <p class="page-head-sub">How OpenAuthority works, written down: the protocol, the policies the service enforces, how to run the client, and the public API this website is built on.</p>
+  </div>
+</header>
 
 <div class="card">
-  <div class="card-header"><h2 class="card-title">Stable API: <code>/api/v2</code></h2><p class="card-description">Described by an OpenAPI 3.1 document, with JSON Schemas for every document it returns. Changes to v2 are additive only.</p></div>
+  <div class="card-header"><h2 class="card-title">Specifications and policies</h2><p class="card-description">The rules every implementation follows: the service, the client and the independent monitor share no code and are tested against the same conformance vectors.</p></div>
+  <ul class="doc-links">
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/PROTOCOL.md" target="_blank" rel="noopener"><strong>Protocol specification</strong><span>Log entries, checkpoints, releases and how to verify each</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/CA_POLICY.md" target="_blank" rel="noopener"><strong>CA policy</strong><span>Name constraints, key policy and what makes a CA eligible</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/VERIFICATION_EVIDENCE.md" target="_blank" rel="noopener"><strong>Verification evidence</strong><span>What each DNS and RDAP check records, DNSSEC included</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/TRUST_STORE_RELEASES.md" target="_blank" rel="noopener"><strong>Trust store releases</strong><span>The signed release format and how to verify one</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/LOG_KEYS.md" target="_blank" rel="noopener"><strong>Log keys</strong><span>The hybrid Ed25519 + ML-DSA-65 keys and the key transition</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/TLOG_MIRROR.md" target="_blank" rel="noopener"><strong>tlog mirror</strong><span>The C2SP tlog-tiles copy of the log</span></a></li>
+  </ul>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Tools and operations</h2></div>
+  <ul class="doc-links">
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/client/README.md" target="_blank" rel="noopener"><strong>Client</strong><span>Verify and install the trust store; install, verify and uninstall</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/README.md" target="_blank" rel="noopener"><strong>Monitor</strong><span>Re-verify the whole log, every anchor and the raw evidence</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/runbooks/README.md" target="_blank" rel="noopener"><strong>Runbooks</strong><span>Incident response, key compromise, log reset, root KSK rollover</span></a></li>
+    <li><a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/SECURITY.md" target="_blank" rel="noopener"><strong>Security policy</strong><span>How to report a vulnerability</span></a></li>
+  </ul>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">API: <code>/api/v2</code></h2><p class="card-description">Everything this website shows comes from this public API. It is described by an OpenAPI 3.1 document, with JSON Schemas for every document it returns. Changes to v2 are additive only.</p></div>
   <div class="export-actions mb-1">
     <a class="btn btn-secondary" href="/api/v2/openapi.json" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-code"/></svg>OpenAPI document</a>
     <a class="btn btn-secondary" href="https://github.com/CaramelFox-Networks/OpenAuthority/tree/main/schemas" target="_blank" rel="noopener"><svg class="icon-sm" aria-hidden="true"><use href="#i-doc"/></svg>JSON Schemas</a>
   </div>
   <ul class="dev-list">
     <li>Base URL <code>https://openauthority.dev/api/v2</code>. Every response carries <code>OpenAuthority-API-Version: 2</code>; errors are JSON (<code>{"error": "…"}</code>).</li>
-    <li>Schemas are served at <code>/api/v2/schemas/&lt;name&gt;.schema.json</code>: <code>certificate</code>, <code>log-entry</code>, <code>checkpoint</code>, <code>tree-head</code>, <code>release</code>, <code>evidence</code>, <code>precheck</code> and <code>error</code>.</li>
+    <li>Schemas are served at <code>/api/v2/schemas/&lt;name&gt;.schema.json</code>: <code>certificate</code>, <code>log-entry</code>, <code>checkpoint</code>, <code>tree-head</code>, <code>release</code>, <code>release-summary</code>, <code>evidence</code>, <code>precheck</code> and <code>error</code>.</li>
     <li>The unversioned <code>/api</code> paths still work but are not part of the stable contract.</li>
   </ul>
 </div>
@@ -23,7 +50,8 @@
       <tr><td data-label="Task">Check a CA before enrolling (nothing stored)</td><td data-label="Endpoint"><code>POST /precheck</code></td></tr>
       <tr><td data-label="Task">Enroll a CA, or re-enroll it with a reissue</td><td data-label="Endpoint"><code>POST /upload</code></td></tr>
       <tr><td data-label="Task">Download the trust store</td><td data-label="Endpoint"><code>GET /export?format=&amp;ip_scope=&amp;dnssec=&amp;purpose=</code></td></tr>
-      <tr><td data-label="Task">Latest signed tree head</td><td data-label="Endpoint"><code>GET /transparency/tree-head</code></td></tr>
+      <tr><td data-label="Task">The current release, without PEMs or evidence</td><td data-label="Endpoint"><code>GET /release/summary</code></td></tr>
+      <tr><td data-label="Task">Latest signed tree head, and the log keys</td><td data-label="Endpoint"><code>GET /transparency/tree-head</code>, <code>GET /public-key</code></td></tr>
       <tr><td data-label="Task">Inclusion and consistency proofs</td><td data-label="Endpoint"><code>GET /transparency/proof/{entryId}</code>, <code>GET /transparency/consistency?oldSize=&amp;newSize=</code></td></tr>
       <tr><td data-label="Task">Log entries, or the whole log</td><td data-label="Endpoint"><code>GET /audit-log?ca_id=</code>, <code>GET /audit/export</code></td></tr>
       <tr><td data-label="Task">Raw DNS / RDAP evidence behind a check</td><td data-label="Endpoint"><code>GET /evidence/{sha256}</code></td></tr>

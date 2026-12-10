@@ -1,5 +1,14 @@
-<div class="card">
-  <div class="card-header"><h1 class="card-title">Verified certificate authorities</h1><p class="card-description">Probationary CAs are checked every 6 hours, active CAs every 24 hours. Revoked and expired CAs are not listed.</p></div>
+<header class="page-head">
+  <div class="page-head-main">
+    <h1>Trust Store</h1>
+    <p class="page-head-sub">Every enrolled certificate authority, each limited to the names it proved it controls. Probationary CAs are checked every 6 hours, active CAs every 24 hours. Revoked and expired CAs are not listed.</p>
+  </div>
+  <div class="segmented" role="group" aria-label="Layout">
+    <button type="button" class="segmented-btn" data-cert-layout="table" aria-pressed="true">Table</button>
+    <button type="button" class="segmented-btn" data-cert-layout="cards" aria-pressed="false">Cards</button>
+  </div>
+</header>
+<div class="toolbar">
   <div class="search-box">
     <label for="certSearch" class="sr-only">Search certificate authorities</label>
     <input type="search" class="search-input" id="certSearch" placeholder="Search by subject, domain, or fingerprint...">
@@ -12,6 +21,22 @@
         <option value="active">Active</option>
         <option value="probationary">Probationary</option>
       </select></label>
+    <label class="field"><span class="field-name">IP addresses</span>
+      <select id="certIp" class="select">
+        <option value="all">Any IP scope</option>
+        <option value="bounded">Bounded (verified or excluded)</option>
+        <option value="unconstrained">Can sign for any IP</option>
+      </select></label>
+    <label class="field"><span class="field-name">DNSSEC</span>
+      <select id="certDnssec" class="select">
+        <option value="all">Any</option>
+        <option value="proven">Proven in the current release</option>
+      </select></label>
+    <label class="field"><span class="field-name">Purpose</span>
+      <select id="certPurpose" class="select">
+        <option value="all">Any purpose</option>
+        <option value="email">Email (S/MIME)</option>
+      </select></label>
     <label class="field"><span class="field-name">Sort</span>
       <select id="certSort" class="select">
         <option value="newest">Newest first</option>
@@ -19,7 +44,7 @@
         <option value="expiry">Expiring soonest</option>
       </select></label>
   </div>
-  <p class="list-summary" id="certSummary" aria-live="polite"></p>
-  <div id="certList" class="cert-list"><div class="loading"><div class="spinner"></div>Loading certificates...</div></div>
-  <div id="certPagination" class="pagination"></div>
 </div>
+<p class="list-summary" id="certSummary" aria-live="polite"></p>
+<div id="certList" class="cert-list"><div class="loading"><div class="spinner"></div>Loading certificates...</div></div>
+<div id="certPagination" class="pagination"></div>

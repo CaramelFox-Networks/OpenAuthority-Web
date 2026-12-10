@@ -41,10 +41,10 @@ export function fetchEvidence(hash) {
   return evidenceCache.get(hash);
 }
 
-const emptyRelease = () => ({ loaded: false, releaseId: null, releaseFormat: 0, certs: [], map: new Map(), included: new Set(), excluded: new Map() });
+const emptyRelease = () => ({ loaded: false, releaseId: null, releaseFormat: 0, generatedAt: null, certs: [], map: new Map(), included: new Set(), excluded: new Map() });
 
 // Index a release: certs is its CA list, excluded the active CAs it left out
-function indexRelease({ releaseId, releaseFormat, certs, excluded }) {
+function indexRelease({ releaseId, releaseFormat, generatedAt, certs, excluded }) {
   const map = new Map();       // CA id -> dnssec, since release format 3
   const included = new Set();  // CA ids in the release
   const left = new Map();      // CA id -> reason an active CA was left out
@@ -53,7 +53,7 @@ function indexRelease({ releaseId, releaseFormat, certs, excluded }) {
     if (c?.dnssec?.status) map.set(String(c.ca_id), c.dnssec);
   }
   for (const x of excluded) left.set(String(x.ca_id), x.reason || '');
-  return { loaded: true, releaseId: releaseId ?? null, releaseFormat: num(releaseFormat), certs, map, included, excluded: left };
+  return { loaded: true, releaseId: releaseId ?? null, releaseFormat: num(releaseFormat), generatedAt: generatedAt || null, certs, map, included, excluded: left };
 }
 
 // The current release, from the light summary (no PEMs or evidence). Falls back
@@ -64,12 +64,13 @@ export function releaseInfo() {
       .then(r => (r.ok ? r.json() : null))
       .catch(() => null)
       .then(s => s?.release && Array.isArray(s.certificates)
-        ? indexRelease({ releaseId: s.release.id, releaseFormat: s.release.release_format, certs: s.certificates, excluded: s.excluded || [] })
+        ? indexRelease({ releaseId: s.release.id, releaseFormat: s.release.release_format, generatedAt: s.release.generatedAt, certs: s.certificates, excluded: s.excluded || [] })
         : fetch('/api/v2/export?format=json')
           .then(r => (r.ok ? r.json() : null))
           .then(d => d?.manifest ? indexRelease({
             releaseId: d.release?.id ?? d.manifest.release_id,
             releaseFormat: d.manifest.release_format,
+            generatedAt: d.manifest.generatedAt || d.release?.generatedAt,
             certs: d.manifest.certificates || [],
             excluded: d._meta?.excluded || d.release?.excluded || []
           }) : emptyRelease()))
