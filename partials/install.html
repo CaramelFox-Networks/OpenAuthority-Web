@@ -1,0 +1,214 @@
+<header class="page-head">
+  <div class="page-head-main">
+    <h1>Install the trust store</h1>
+    <p class="page-head-sub">Each signed release is derived from the transparency log and covers every active CA whose domains and IP ranges have each passed a check within the last 48 hours. Install it with the client, which verifies the release before it changes anything, or download it yourself.</p>
+  </div>
+</header>
+<div class="install-top">
+  <div id="releaseInfo" class="card release-card" aria-live="polite"><div class="loading"><div class="spinner"></div>Loading current release...</div></div>
+  <div class="card install-feeds">
+    <h2 class="card-title">Stay current</h2>
+    <p class="text-sm c-secondary">The release feed lists the CAs each release added and removed (<a href="/api/v2/feeds/trust-store.atom">Atom</a> · <a href="/api/v2/feeds/trust-store.json">JSON</a>). The client, run on a schedule, follows it for you.</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="section-header"><p class="step-label">Step 1</p><h2>Choose how strict</h2><p>Choose which CAs from the release your trust store includes. The client command and every download below follow this choice.</p></div>
+  <fieldset class="strictness" id="exportStrictness">
+    <legend class="sr-only">Export strictness</legend>
+    <label class="strict-option">
+      <input type="radio" name="exportLevel" value="strict" checked>
+      <span class="strict-body">
+        <span class="strict-title">Strict <span class="strict-tag">Default</span></span>
+        <span class="strict-desc">Only CAs that can’t sign for unverified IP addresses: their IP ranges are listed and RDAP-verified, or all IP addresses are excluded.</span>
+        <code class="strict-params">ip_scope=bounded</code>
+      </span>
+    </label>
+    <label class="strict-option">
+      <input type="radio" name="exportLevel" value="strictest">
+      <span class="strict-body">
+        <span class="strict-title">Strictest</span>
+        <span class="strict-desc">Strict, and every domain’s latest check must be DNSSEC-proven, so each CA’s eligibility is provable rather than reported.</span>
+        <code class="strict-params">ip_scope=bounded&amp;dnssec=proven</code>
+      </span>
+    </label>
+    <label class="strict-option">
+      <input type="radio" name="exportLevel" value="relaxed">
+      <span class="strict-body">
+        <span class="strict-title">Relaxed</span>
+        <span class="strict-desc">Every CA in the release, including CAs that can sign for any IP address. <a href="#faq?q=ip-addresses">Why that is accepted</a></span>
+        <code class="strict-params">ip_scope=any</code>
+      </span>
+    </label>
+  </fieldset>
+  <label class="check-option">
+    <input type="checkbox" id="exportEmailOnly">
+    <span>Only CAs trusted for email (S/MIME) <code class="strict-params">purpose=email</code></span>
+  </label>
+
+  <div id="exportPreview" class="export-preview" aria-live="polite"><div class="loading"><div class="spinner"></div>Checking which CAs this includes...</div></div>
+
+  <div class="section-header" id="installClient"><p class="step-label">Step 2</p><h2>Install with the client <span class="strict-tag">Recommended</span></h2><p>The <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/client/README.md" target="_blank" rel="noopener">OpenAuthority client</a> is one static binary for Linux, macOS and Windows. It checks the release’s signatures, its checkpoint, every CA’s inclusion proofs and evidence, and that the log only grew since its last run, and changes nothing unless every check passes. Then it installs the selected CAs into the system trust store, limited to their purposes where the store can enforce that.</p></div>
+  <div class="platform-group" data-group="client">
+    <div class="platform-tabs" role="group" aria-label="Your system">
+      <button type="button" class="platform-tab active" data-platform="linux" aria-pressed="true"><svg class="icon-sm" aria-hidden="true"><use href="#i-linux"/></svg>Linux</button>
+      <button type="button" class="platform-tab" data-platform="macos" aria-pressed="false"><svg class="icon-sm" aria-hidden="true"><use href="#i-apple"/></svg>macOS</button>
+      <button type="button" class="platform-tab" data-platform="windows" aria-pressed="false"><svg class="icon-sm" aria-hidden="true"><use href="#i-windows"/></svg>Windows</button>
+    </div>
+    <div class="platform-content active" data-platform="linux">
+      <ol class="install-steps">
+        <li><p><strong>Download the latest release and check its build provenance.</strong> Use <code>linux-arm64</code> on ARM.</p>
+<pre tabindex="0" class="code-block">TAG=$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/CaramelFox-Networks/OpenAuthority/releases/latest | sed 's|.*/||')
+FILE=openauthority-$TAG-linux-amd64
+curl -fLO "https://github.com/CaramelFox-Networks/OpenAuthority/releases/download/$TAG/$FILE"
+gh attestation verify "$FILE" --repo CaramelFox-Networks/OpenAuthority
+sudo install -m 755 "$FILE" /usr/local/bin/openauthority</pre></li>
+        <li><p><strong>Verify and install.</strong></p>
+<pre tabindex="0" class="code-block" data-client-cmd="sudo openauthority install"></pre>
+          <p class="text-sm c-secondary">Fedora, RHEL and Arch enforce each CA’s purposes. Debian and Ubuntu trust every CA for everything; the client says so when it installs.</p></li>
+        <li><p><strong>Keep it current</strong> with a systemd timer that runs it every six hours:</p>
+<pre tabindex="0" class="code-block"># /etc/systemd/system/openauthority.service
+[Unit]
+Description=Install the verified OpenAuthority trust store
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/openauthority install
+
+# /etc/systemd/system/openauthority.timer
+[Timer]
+OnCalendar=*-*-* 00/6:17
+RandomizedDelaySec=30m
+Persistent=true
+[Install]
+WantedBy=timers.target</pre>
+<pre tabindex="0" class="code-block">sudo systemctl enable --now openauthority.timer</pre></li>
+      </ol>
+    </div>
+    <div class="platform-content" data-platform="macos">
+      <ol class="install-steps">
+        <li><p><strong>Download the latest release and check its build provenance.</strong> Use <code>darwin-amd64</code> on an Intel Mac. Downloaded with <code>curl</code>, it runs as it is; from a browser, first run <code>xattr -d com.apple.quarantine openauthority-*</code>.</p>
+<pre tabindex="0" class="code-block">TAG=$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/CaramelFox-Networks/OpenAuthority/releases/latest | sed 's|.*/||')
+FILE=openauthority-$TAG-darwin-arm64
+curl -fLO "https://github.com/CaramelFox-Networks/OpenAuthority/releases/download/$TAG/$FILE"
+gh attestation verify "$FILE" --repo CaramelFox-Networks/OpenAuthority
+sudo mkdir -p /usr/local/bin
+sudo install -m 755 "$FILE" /usr/local/bin/openauthority</pre></li>
+        <li><p><strong>Verify and install</strong> into the System keychain, trusted only for TLS and, where allowed, S/MIME:</p>
+<pre tabindex="0" class="code-block" data-client-cmd="sudo openauthority install"></pre></li>
+        <li><p><strong>Keep it current</strong> with a launchd daemon in <code>/Library/LaunchDaemons</code> that runs <code>/usr/local/bin/openauthority install</code> with a <code>StartInterval</code> of 21600. If macOS asks an administrator to confirm trust changes, the <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/client/README.md#keeping-it-current" target="_blank" rel="noopener">client’s guide</a> explains the options.</p></li>
+      </ol>
+    </div>
+    <div class="platform-content" data-platform="windows">
+      <ol class="install-steps">
+        <li><p><strong>Download the latest release and check its build provenance</strong>, in PowerShell. Set <code>$Tag</code> to the <a href="https://github.com/CaramelFox-Networks/OpenAuthority/releases/latest" target="_blank" rel="noopener">latest release</a>; use <code>windows-arm64.exe</code> on ARM.</p>
+<pre tabindex="0" class="code-block">$Tag = "vX.Y.Z"
+$File = "openauthority-$Tag-windows-amd64.exe"
+Invoke-WebRequest "https://github.com/CaramelFox-Networks/OpenAuthority/releases/download/$Tag/$File" -OutFile $File
+gh attestation verify $File --repo CaramelFox-Networks/OpenAuthority
+New-Item -ItemType Directory -Force "C:\Program Files\OpenAuthority" | Out-Null
+Move-Item $File "C:\Program Files\OpenAuthority\openauthority.exe"</pre></li>
+        <li><p><strong>Verify and install</strong> into the machine’s Trusted Root store, from an Administrator PowerShell:</p>
+<pre tabindex="0" class="code-block" data-client-cmd="&amp; &quot;C:\Program Files\OpenAuthority\openauthority.exe&quot; install"></pre></li>
+        <li><p><strong>Keep it current</strong> with a scheduled task that runs as SYSTEM every six hours:</p>
+<pre tabindex="0" class="code-block">schtasks /Create /TN OpenAuthority /SC HOURLY /MO 6 /RU SYSTEM /TR "C:\Program Files\OpenAuthority\openauthority.exe install"</pre></li>
+      </ol>
+    </div>
+  </div>
+  <div class="client-notes">
+    <div>
+      <h3>Exit status</h3>
+      <dl class="exit-codes">
+        <dt><code>0</code></dt><dd>The release verified, and was installed</dd>
+        <dt><code>1</code></dt><dd>The release does not verify; every reason is listed and nothing was changed</dd>
+        <dt><code>2</code></dt><dd>Anything else: a usage error, an unreadable API or file, a trust store that can’t be changed</dd>
+      </dl>
+    </div>
+    <div>
+      <h3>Other commands</h3>
+      <ul class="text-sm c-secondary">
+        <li><code>openauthority verify</code> only verifies the current release.</li>
+        <li><code>openauthority uninstall</code> takes out everything it installed.</li>
+        <li><code>--output FILE --format pem|openssl|p11-kit</code> writes the verified trust store to a file, for programs with their own (Firefox, Java, Node.js).</li>
+      </ul>
+      <p class="text-sm c-secondary mt-05">No <code>gh</code>? Check the download against <code>openauthority-$TAG-SHA256SUMS</code> from the same release instead. The binaries are reproducible from the tagged source.</p>
+    </div>
+  </div>
+
+  <div class="section-header" id="installManual"><p class="step-label">Or</p><h2>Download it yourself</h2><p id="recommendedText">For phones, or if you’d rather not run the client. Choose the format that works best for your platform.</p></div>
+  <p class="text-sm c-secondary mb-1">Each CA is trusted for TLS server and client authentication, and for S/MIME only if it has email constraints; never for code signing. The <strong>OpenSSL</strong> and <strong>p11-kit</strong> formats make your trust store enforce that. The other formats trust each CA for everything, so use them only where you restrict purposes yourself.</p>
+  <div class="download-grid" id="downloadGrid">
+    <a href="/api/v2/export?format=p11-kit" class="download-card" id="dl-p11kit" data-format="p11-kit">
+      <span class="purpose-tag enforced">Enforces purposes</span>
+      <div class="download-card-icon"><svg aria-hidden="true"><use href="#i-linux"/></svg></div>
+      <h3>p11-kit</h3><p>Fedora, RHEL, Arch: <code>update-ca-trust</code></p>
+    </a>
+    <a href="/api/v2/export?format=openssl" class="download-card" id="dl-openssl" data-format="openssl">
+      <span class="purpose-tag enforced">Enforces purposes</span>
+      <div class="download-card-icon"><svg aria-hidden="true"><use href="#i-lock"/></svg></div>
+      <h3>OpenSSL</h3><p>TRUSTED CERTIFICATEs for <code>CAfile</code></p>
+    </a>
+    <a href="/api/v2/export?format=mobileconfig" class="download-card" id="dl-mobileconfig" data-format="mobileconfig">
+      <span class="purpose-tag">All purposes</span>
+      <div class="download-card-icon"><svg aria-hidden="true"><use href="#i-apple"/></svg></div>
+      <h3>Configuration Profile</h3><p>.mobileconfig for iOS &amp; macOS</p>
+    </a>
+    <a href="/api/v2/export?format=zip" class="download-card" id="dl-zip" data-format="zip">
+      <span class="purpose-tag" title="The .crt files trust each CA for everything; the OpenSSL and p11-kit files inside enforce purposes">Includes both</span>
+      <div class="download-card-icon"><svg aria-hidden="true"><use href="#i-download"/></svg></div>
+      <h3>ZIP Archive</h3><p>Each .crt, the OpenSSL and p11-kit files, manifest and evidence</p>
+    </a>
+    <a href="/api/v2/export?format=pem" class="download-card" id="dl-pem" data-format="pem">
+      <span class="purpose-tag">All purposes</span>
+      <div class="download-card-icon"><svg aria-hidden="true"><use href="#i-doc"/></svg></div>
+      <h3>PEM Bundle</h3><p>Concatenated PEM, each CA’s purposes as comments</p>
+    </a>
+    <a href="/api/v2/export?format=json" class="download-card" id="dl-json" data-format="json">
+      <span class="purpose-tag">Data</span>
+      <div class="download-card-icon"><svg aria-hidden="true"><use href="#i-code"/></svg></div>
+      <h3>Signed release</h3><p>JSON manifest with per-CA evidence, proofs and selection</p>
+    </a>
+  </div>
+
+  <h3 class="subsection-title mt-1">Installing a download</h3>
+  <div class="platform-group" data-group="manual">
+  <div class="platform-tabs" role="group" aria-label="Platform">
+    <button type="button" class="platform-tab active" data-platform="ios" aria-pressed="true"><svg class="icon-sm" aria-hidden="true"><use href="#i-apple"/></svg>iOS / macOS</button>
+    <button type="button" class="platform-tab" data-platform="android" aria-pressed="false"><svg class="icon-sm" aria-hidden="true"><use href="#i-android"/></svg>Android</button>
+    <button type="button" class="platform-tab" data-platform="windows" aria-pressed="false"><svg class="icon-sm" aria-hidden="true"><use href="#i-windows"/></svg>Windows</button>
+    <button type="button" class="platform-tab" data-platform="linux" aria-pressed="false"><svg class="icon-sm" aria-hidden="true"><use href="#i-linux"/></svg>Linux</button>
+  </div>
+  <div class="platform-content active" data-platform="ios"><div class="callout callout-info"><div class="callout-title">iOS & macOS Installation</div><p class="text-sm c-secondary mb-075">Download the <strong>.mobileconfig</strong> profile. Apple profiles can’t restrict what a CA is trusted for, so these CAs are trusted for all purposes on the device.</p><ol class="pl-125 text-sm c-secondary"><li>Download the profile using Safari</li><li>Go to <strong>Settings → General → VPN & Device Management</strong> and install</li><li><strong>iOS only:</strong> Enable trust in <strong>Settings → General → About → Certificate Trust Settings</strong></li></ol></div></div>
+  <div class="platform-content" data-platform="android">
+    <div class="callout callout-info">
+      <div class="warning-box mb-1">
+        <p class="text-sm c-danger fw-600 mb-05">⚠️ Important Limitation</p>
+        <p class="text-xs c-secondary m-0">Since Android 7, user-installed CA certificates are <strong>not trusted by most apps</strong> by default. Only apps that explicitly opt-in (via <code>networkSecurityConfig</code>) will trust these certificates.</p>
+        <p class="text-xs c-secondary mt-05 m-0"><strong>What works:</strong> Your own apps (if configured), Firefox, apps you control.<br><strong>What doesn't:</strong> Chrome, system WebView, most third-party apps.</p>
+      </div>
+      <div class="callout-title">Android Installation</div>
+      <p class="text-sm c-secondary mb-075">Download the <strong>ZIP archive</strong> and install each certificate:</p>
+      <ol class="pl-125 text-sm c-secondary"><li>Extract the ZIP file</li><li>For each .crt: <strong>Settings → Security → Install certificates → CA certificate</strong></li></ol>
+    </div>
+  </div>
+  <div class="platform-content" data-platform="windows"><div class="callout callout-info"><div class="callout-title">Windows Installation</div><p class="text-sm c-secondary mb-075">Download the <strong>ZIP archive</strong>:</p><ol class="pl-125 text-sm c-secondary"><li>Extract the ZIP</li><li>For each .crt: Double-click → Install Certificate → Local Machine → Trusted Root CAs</li></ol><p class="text-sm c-secondary mt-1"><strong>PowerShell (Admin):</strong></p><pre tabindex="0">Get-ChildItem *.crt | ForEach-Object { Import-Certificate -FilePath $_.FullName -CertStoreLocation Cert:\LocalMachine\Root }</pre></div></div>
+  <div class="platform-content" data-platform="linux"><div class="callout callout-info"><div class="callout-title">Linux Installation</div><p class="text-sm c-secondary mb-05"><strong>Fedora/RHEL/Arch (p11-kit, enforces purposes):</strong></p><pre tabindex="0" id="installP11kit">curl -o openauthority.p11-kit "https://openauthority.dev/api/v2/export?format=p11-kit"
+sudo cp openauthority.p11-kit /etc/pki/ca-trust/source/
+sudo update-ca-trust</pre><p class="text-sm c-secondary mt-1 mb-05"><strong>OpenSSL applications (enforces purposes):</strong> point <code>CAfile</code> or <code>SSL_CERT_FILE</code> at the <strong>OpenSSL</strong> download.</p><p class="text-sm c-secondary mt-1 mb-05"><strong>Debian/Ubuntu</strong> (trusts each CA for all purposes): extract the <strong>ZIP archive</strong> and run</p><pre tabindex="0">sudo cp *.crt /usr/local/share/ca-certificates/
+sudo update-ca-certificates</pre></div></div>
+  </div>
+</div>
+
+<div class="card" id="installVerify">
+  <div class="section-header"><h2>Verify a release yourself</h2><p>What the client does, by hand. <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/TRUST_STORE_RELEASES.md" target="_blank" rel="noopener">The release format</a> has the exact steps.</p></div>
+  <ol class="verify-steps">
+    <li>Check the manifest signatures with the log keys: from release format 5, both Ed25519 and ML-DSA-65 (<code>logKeys</code> from the <a href="/api/v2/public-key" target="_blank" rel="noopener">public key</a>) must verify; formats up to 4 carry one ECDSA P-256 signature, valid only for a checkpoint before the key transition. The keys are pinned in <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/known-epochs.json" target="_blank" rel="noopener"><code>monitor/known-epochs.json</code></a>.</li>
+    <li>Check that its checkpoint is signed, chained and anchored in Rekor.</li>
+    <li>Check each CA's log entries against the checkpoint root with their inclusion proofs.</li>
+  </ol>
+  <pre tabindex="0" class="code-block" id="exportCurl">curl -o openauthority.pem "https://openauthority.dev/api/v2/export?format=pem"
+curl "https://openauthority.dev/api/v2/export?format=json"   # signed release with evidence</pre>
+  <p class="text-sm c-secondary mt-05">The signed release always covers every CA; an export is a subset of it. Every download carries <code>X-Release-Id</code>, <code>X-Checkpoint-Id</code>, <code>X-Tree-Root</code>, <code>X-Export-Filter</code> and <code>X-Export-Certificates</code> headers, and the JSON has a <code>selection</code>. <code>POST /api/v2/transparency/verify-snapshot</code> runs these checks for you, but doing them yourself, or running the <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/README.md" target="_blank" rel="noopener">monitor</a>, is what makes them independent.</p>
+
+</div>

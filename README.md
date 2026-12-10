@@ -14,13 +14,14 @@ All calls go to the stable, documented API at `/api/v2` (OpenAPI document at `/a
 
 | Page | What it shows | API it uses (`/api/v2/…`) |
 |---|---|---|
-| Home | What OpenAuthority is; live log size, last checkpoint, CA count | `transparency/tree-head`, `certificates` |
+| Home | What OpenAuthority is, beside a live status panel: CAs, the latest release, the log and its checkpoint, the signing keys and the scheduled jobs | `transparency/tree-head`, `certificates`, `release/summary`, `public-key`, `health` |
 | Enroll CA | Upload a CA; fingerprint and DNS TXT record computed in the browser; optional DNS check against two public resolvers; a full pre-check of every upload check, with fixes; re-enrollment of reissued certificates | `precheck`, `upload`, `validate-domain`, Cloudflare and Google DNS-over-HTTPS |
-| Trust Store | Every active and probationary CA with badges, a status filter and sorting (`#certificates?status=&sort=`); a dialog per CA (`#ca/<id>`) with re-enrollment history and domain feeds | `certificates`, `certificate/<id>`, `release/summary`, `evidence/<sha256>`, `audit-log?ca_id=` |
-| Transparency | Service status of the scheduled jobs; signed tree head; checkpoints with Rekor, RFC 3161, signed notes and consistency proofs; a consistency-proof tool; the tlog mirror; domain feeds; log entries filterable by CA and type (`#audit?ca=&type=`) | `health`, `transparency/*`, `public-key`, `audit-log`, `feeds/*` |
-| Evidence | `#evidence/<sha256>`: a readable view of the DNS or RDAP evidence behind a check. The SHA-256 is checked in the browser, DNS answers and the DNSSEC chain are decoded from the recorded wire bytes (`js/dnswire.js`), and the raw JSON is one click away | `evidence/<sha256>` |
-| Export | The current signed release; how strict the export is; downloads in every format; the trust store feed | `export?format=…&ip_scope=…&dnssec=…&purpose=…` |
-| API | The v2 API for developers: OpenAPI, schemas, rate limits, examples | none |
+| Trust Store | Every active and probationary CA with badges, as a table or as cards (remembered per browser; `?view=` links one); filters for status, IP scope, DNSSEC and purpose, and sorting (`#certificates?status=&ip=&dnssec=&purpose=&sort=`) | `certificates`, `release/summary`, `evidence/<sha256>`, `audit-log?ca_id=` |
+| CA | `#ca/<id>`: a page per CA with its checks, probation progress, DNSSEC, history, name constraints, identity, inclusion proof and domain feeds | `certificate/<id>`, `release/summary`, `evidence/<sha256>` |
+| Transparency | A section menu; service status of the scheduled jobs; signed tree head; checkpoints with Rekor, RFC 3161, signed notes and consistency proofs; a consistency-proof tool; the tlog mirror; domain feeds; log entries filterable by CA and type (`#audit?ca=&type=`) | `health`, `transparency/*`, `public-key`, `audit-log`, `feeds/*` |
+| Evidence | `#evidence/<sha256>`: a readable view of the DNS or RDAP evidence behind a check, retried queries included. The SHA-256 is checked in the browser, DNS answers and the DNSSEC chain are decoded from the recorded wire bytes (`js/dnswire.js`), and the raw JSON is one click away | `evidence/<sha256>` |
+| Install | The current signed release; how strict the trust store is; the verify-and-install client for Linux, macOS and Windows, with its command following that choice; downloads in every format; how to verify a release by hand. `#export` still leads here | `export?format=…&ip_scope=…&dnssec=…&purpose=…` |
+| Docs | Links to the protocol specification, policies, client, monitor and runbooks; the v2 API: OpenAPI, schemas, rate limits, examples (`#developers`, also `#docs`) | none |
 | FAQ, About | How it works, badges, IP policy, trust purposes, re-enrollment, feeds; answers link as `#faq?q=<id>` | none |
 
 The footer shows a service status dot from `health`, and the header has a light/dark/system theme switch
@@ -36,7 +37,7 @@ fallback); per-domain DNSSEC detail comes from each CA's check evidence when a C
 No framework and no build step: the files in this repository are served as they are.
 
 ```
-index.html          page shell: header, home page, footer, certificate dialog;
+index.html          page shell: header, home page, a CA's page, footer;
                     a modulepreload link for every module (a test checks the list)
 404.html            served by Cloudflare Pages, with status 404, for any path without a file
                     (at any depth, so its URLs are absolute)
@@ -46,7 +47,7 @@ partials/*.html     the other tabs, fetched as partials/<name> on first visit (a
 js/main.js          entry point, loaded with <script type="module">
 js/theme-init.js    classic script in <head> that applies the saved theme early
 js/*.js             one module per area (router, events, certificates, transparency,
-                    export, enroll, dialog, badges, dnssec, log, api, util, ...)
+                    export, enroll, ca, badges, dnssec, log, api, util, ...)
 styles.css          all styles; light and dark themes follow the system setting
 assets/             icons and the social-sharing image
 _headers            Cloudflare Pages response headers: security headers and caching
@@ -83,8 +84,8 @@ npm test
 ```
 
 The suite (`tests/site.spec.mjs`, `tests/features.spec.mjs`, `tests/evidence.spec.mjs`, `tests/contract.spec.mjs`) checks every view at 320, 375 and 1280 px for errors, CSP violations and sideways
-scrolling, and runs axe for WCAG 2 A/AA in light and dark mode. It also covers routing and the certificate dialog,
-badges, log filters, retry after a failed load, live relative times, the export controls, the Enroll fingerprint and
+scrolling, and runs axe for WCAG 2 A/AA in light and dark mode. It also covers routing and the CA page, the Trust Store layouts and filters, the home status panel,
+badges, log filters, retry after a failed load, live relative times, the Install controls and client command, the Enroll fingerprint and
 DNS check, the no-JavaScript fallback, the 404 page and `security.txt`. GitHub Actions runs it on every pull request
 (`.github/workflows/test.yml`). Actions are pinned to commit SHAs, and Dependabot (`.github/dependabot.yml`) proposes
 updates to them and to the npm packages once a release has been public for two weeks.

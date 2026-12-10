@@ -1,12 +1,28 @@
+<header class="page-head">
+  <div class="page-head-main">
+    <h1>Transparency</h1>
+    <p class="page-head-sub">Everything OpenAuthority decides is public and checkable: every check, enrollment and revocation is in a signed, append-only log that anyone can follow and verify.</p>
+  </div>
+</header>
+<div class="with-section-nav">
+<nav class="section-nav" aria-label="On this page">
+  <a href="#audit" data-jump="serviceStatus">Service status</a>
+  <a href="#audit" data-jump="auditLogCard">Log and keys</a>
+  <a href="#audit" data-jump="auditCheckpoints">Checkpoints</a>
+  <a href="#audit" data-jump="auditWatch">Watch a domain</a>
+  <a href="#audit" data-jump="auditEntries">Log entries</a>
+  <a href="#audit" data-jump="auditVerify">Verify it yourself</a>
+</nav>
+<div class="section-nav-body">
 <div class="card" id="serviceStatus">
   <div class="card-header">
-    <h1 class="card-title">Transparency</h1>
-    <p class="card-description">Everything OpenAuthority decides is public and checkable. Service status comes from the scheduled jobs that verify CAs, sign checkpoints, publish releases and back up the database.</p>
+    <h2 class="card-title">Service status</h2>
+    <p class="card-description">From the scheduled jobs that verify CAs, sign checkpoints, publish releases and back up the database.</p>
   </div>
   <div id="healthPanel" aria-live="polite"><div class="loading"><div class="spinner"></div>Loading service status...</div></div>
 </div>
 
-<div class="card">
+<div class="card" id="auditLogCard">
   <div class="card-header">
     <h2 class="card-title">Transparency log</h2>
     <p class="card-description">Every verification and status change is appended to an RFC 6962 Merkle tree. Signed checkpoints of the tree are anchored in Sigstore Rekor and with an RFC 3161 timestamp authority.</p>
@@ -22,7 +38,7 @@
   <div id="auditVerifyResult" class="mt-1" aria-live="polite"></div>
 </div>
 
-<div class="card">
+<div class="card" id="auditCheckpoints">
   <div class="card-header">
     <h2 class="card-title">Checkpoints</h2>
     <p class="card-description">Each checkpoint signs the tree's size and root hash and chains to the previous checkpoint.</p>
@@ -39,7 +55,7 @@
   <div id="consistencyResult" aria-live="polite"></div>
 </div>
 
-<div class="card">
+<div class="card" id="auditWatch">
   <div class="card-header"><h2 class="card-title">Watch a domain</h2><p class="card-description">Get a feed of every enrollment and status change of any CA whose permitted names reach a domain, so you would notice a CA you didn't expect.</p></div>
   <form class="proof-form" id="watchForm">
     <label class="field field-wide"><span class="field-name">Domain</span><input class="search-input plain" id="watchDomain" type="text" placeholder="example.com" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" required></label>
@@ -49,7 +65,7 @@
   <p class="text-sm c-secondary mt-1">Trust store changes have a feed too, listing the CAs each release added and removed: <a href="/api/v2/feeds/trust-store.atom">Atom</a> · <a href="/api/v2/feeds/trust-store.json">JSON</a>.</p>
 </div>
 
-<div class="card">
+<div class="card" id="auditEntries">
   <div class="card-header">
     <h2 class="card-title">Log entries</h2>
     <p class="card-description">DNS and RDAP checks, with the raw evidence behind each one, and every enrollment, promotion, revocation and expiry.</p>
@@ -74,7 +90,7 @@
   <div id="auditPagination" class="pagination"></div>
 </div>
 
-<div class="card">
+<div class="card" id="auditVerify">
   <div class="card-header"><h2 class="card-title">Verify it yourself</h2><p class="card-description">The integrity check above is the operator checking itself. Independent verification is what counts.</p></div>
   <ol class="verify-steps">
     <li>Download the full log with <a href="/api/v2/audit/export?format=json">Export JSON</a>. Each entry's leaf hash is <code>SHA-256(0x00 || JCS(entry))</code>, using RFC 8785 canonical JSON.</li>
@@ -83,4 +99,7 @@
     <li>Follow the static mirror at <code>tlog.openauthority.dev</code> with any C2SP tlog client, or check it with the monitor's <code>oa_tiles.py</code> (<a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/TLOG_MIRROR.md" target="_blank" rel="noopener">mirror format</a>).</li>
     <li>Or run the <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/monitor/README.md" target="_blank" rel="noopener">independent monitor</a>, which does all of this, re-checks the raw DNS and RDAP evidence, and validates DNSSEC to the root.</li>
   </ol>
+  <p class="text-sm c-secondary">Every rule is written down in the <a href="https://github.com/CaramelFox-Networks/OpenAuthority/blob/main/docs/PROTOCOL.md" target="_blank" rel="noopener">protocol specification</a>. The service, the monitor and the <a href="#install" data-switch-tab="install">client</a> share no code and are tested against the same conformance vectors.</p>
+</div>
+</div>
 </div>

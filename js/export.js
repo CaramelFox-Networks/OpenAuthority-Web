@@ -1,5 +1,5 @@
 /*
- * OpenAuthority: Export: current release and strictness
+ * OpenAuthority: Install: current release, strictness, the client and downloads
  * Copyright (C) 2026 CaramelFox Networks LLC
  *
  * This program is free software: you can redistribute it and/or modify
@@ -132,9 +132,44 @@ export function applyExportFilter() {
   const base = 'https://openauthority.dev/api/v2/export';
   const curl = $('#exportCurl');
   if (curl) curl.textContent = `curl -o openauthority.pem "${base}?format=pem&${q}"\ncurl "${base}?format=json&${q}"   # signed release with evidence and selection`;
+  // The client takes the same choice as flags
+  const flags = clientFlags();
+  $$('[data-client-cmd]').forEach(el => { el.textContent = el.dataset.clientCmd + flags; });
   const p11 = $('#installP11kit');
   if (p11) p11.textContent = `curl -o openauthority.p11-kit "${base}?format=p11-kit&${q}"\nsudo cp openauthority.p11-kit /etc/pki/ca-trust/source/\nsudo update-ca-trust`;
   loadExportPreview();
+}
+
+// The client's flags for an export choice (client/README.md, Options). Strict is its default.
+export function clientFlags(f = exportFilter) {
+  const level = EXPORT_LEVELS[f.level] || EXPORT_LEVELS.strict;
+  const flags = [];
+  if (level.ip_scope === 'any') flags.push('--ip-scope any');
+  if (level.dnssec === 'proven') flags.push('--dnssec proven');
+  if (f.email) flags.push('--purpose email');
+  return flags.length ? ' ' + flags.join(' ') : '';
+}
+
+// Show one platform's instructions within a group of platform tabs
+export function selectPlatform(group, platform) {
+  const tab = [...group.querySelectorAll('.platform-tab')].find(t => t.dataset.platform === platform);
+  if (!tab) return false;
+  group.querySelectorAll('.platform-tab').forEach(t => {
+    t.classList.toggle('active', t === tab);
+    t.setAttribute('aria-pressed', String(t === tab));
+  });
+  group.querySelectorAll('.platform-content').forEach(c => c.classList.toggle('active', c.dataset.platform === platform));
+  return true;
+}
+
+// Open the instructions for the visitor's system in each group
+export function initInstall(platform) {
+  const client = { linux: 'linux', macos: 'macos', windows: 'windows' }[platform];
+  const manual = { ios: 'ios', macos: 'ios', android: 'android', windows: 'windows', linux: 'linux' }[platform];
+  const clientGroup = $('.platform-group[data-group="client"]');
+  const manualGroup = $('.platform-group[data-group="manual"]');
+  if (client && clientGroup) selectPlatform(clientGroup, client);
+  if (manual && manualGroup) selectPlatform(manualGroup, manual);
 }
 
 // Per-CA IP scope and email trust, for explaining why a CA is left out.

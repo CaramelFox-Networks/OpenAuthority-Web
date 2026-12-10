@@ -31,9 +31,9 @@
   <link rel="modulepreload" href="js/main.js">
   <link rel="modulepreload" href="js/api.js">
   <link rel="modulepreload" href="js/badges.js">
+  <link rel="modulepreload" href="js/ca.js">
   <link rel="modulepreload" href="js/certificates.js">
-  <link rel="modulepreload" href="js/dialog.js">
-  <link rel="modulepreload" href="js/dnssec.js">
+    <link rel="modulepreload" href="js/dnssec.js">
   <link rel="modulepreload" href="js/dnswire.js">
   <link rel="modulepreload" href="js/enroll.js">
   <link rel="modulepreload" href="js/events.js">
@@ -64,8 +64,6 @@
     <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></symbol>
-    <symbol id="i-crosshair" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18"/><path d="M12 3v18"/></symbol>
-    <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></symbol>
     <symbol id="i-briefcase" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></symbol>
     <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></symbol>
@@ -90,14 +88,12 @@
       <button class="theme-toggle" id="themeToggle" type="button" aria-label="System theme"><svg aria-hidden="true"><use href="#i-theme-auto"/></svg></button>
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="siteNav"><span class="nav-toggle-bars" aria-hidden="true"></span><span class="sr-only">Menu</span></button>
       <nav class="tabs" id="siteNav" aria-label="Primary">
-        <button class="tab active" data-tab="home" aria-current="page">Home</button>
-        <button class="tab" data-tab="upload">Enroll CA</button>
         <button class="tab" data-tab="certificates">Trust Store</button>
+        <button class="tab" data-tab="install">Install</button>
         <button class="tab" data-tab="audit">Transparency</button>
-        <button class="tab" data-tab="export">Export</button>
+        <button class="tab" data-tab="upload">Enroll CA</button>
         <button class="tab" data-tab="faq">FAQ</button>
-        <button class="tab" data-tab="developers">API</button>
-        <button class="tab" data-tab="about">About</button>
+        <button class="tab" data-tab="developers">Docs</button>
       </nav>
     </div>
   </header>
@@ -122,21 +118,48 @@
         <div class="hero-copy">
           <p class="eyebrow">Constrained trust infrastructure</p>
           <h1>Least-privilege trust for certificate authorities.</h1>
-          <p class="lede">OpenAuthority explores a constrained-trust model for certificate authority verification. Instead of broadly trusted issuance authority, each CA is cryptographically limited to specific domains and continuously re-verified through DNS-based eligibility checks.</p>
-          <p class="hero-note">Modern Web PKI, Certificate Transparency, and projects like Let's Encrypt significantly improved certificate accessibility and ecosystem visibility. OpenAuthority explores a complementary question: whether issuance authority itself can be more narrowly constrained.</p>
+          <p class="lede">Every CA in OpenAuthority is cryptographically limited to the domains it controls, re-verified through DNS around the clock, and recorded in a public transparency log, so anyone can check what is trusted and why.</p>
           <div class="hero-buttons">
-            <button class="btn btn-primary" data-switch-tab="upload"><svg class="icon-sm" aria-hidden="true"><use href="#i-upload"/></svg>Enroll your CA</button>
-            <button class="btn btn-secondary" data-switch-tab="export"><svg class="icon-sm" aria-hidden="true"><use href="#i-download"/></svg>Download trust store</button>
+            <button class="btn btn-primary" data-switch-tab="install"><svg class="icon-sm" aria-hidden="true"><use href="#i-download"/></svg>Install the trust store</button>
+            <button class="btn btn-secondary" data-switch-tab="certificates">Browse the trust store</button>
           </div>
+          <p class="hero-note">Run your own CA? <a href="#upload" data-switch-tab="upload">Enroll it</a> with a name-constrained root and one DNS record.</p>
         </div>
-        <figure class="hero-spec" aria-label="Example: a name-constrained root CA and its DNS verification record">
-          <figcaption class="spec-head"><span class="spec-dots" aria-hidden="true"><span></span><span></span><span></span></span>example-enrollment</figcaption>
-<pre tabindex="0" class="spec-body"><span class="tok-c"># 1 · Root CA, scoped to your namespace</span>
+        <section class="status-panel" id="statusPanel" aria-labelledby="statusPanelTitle">
+          <div class="status-panel-head">
+            <h2 id="statusPanelTitle"><span class="live-dot" aria-hidden="true"></span>Live status</h2>
+            <a href="#audit" data-switch-tab="audit">Transparency<span aria-hidden="true"> →</span></a>
+          </div>
+          <dl class="status-rows">
+            <div class="status-row"><dt>Trust store</dt><dd class="status-value" data-stat="cas">—</dd><dd class="status-note" data-stat="casNote"></dd></div>
+            <div class="status-row"><dt>Latest release</dt><dd class="status-value" data-stat="release">—</dd><dd class="status-note" data-stat="releaseNote"></dd></div>
+            <div class="status-row"><dt>Transparency log</dt><dd class="status-value" data-stat="entries">—</dd><dd class="status-note" data-stat="checkpoint"></dd></div>
+            <div class="status-row"><dt>Signing keys</dt><dd class="status-value" data-stat="keys">—</dd><dd class="status-note" data-stat="keysNote"></dd></div>
+            <div class="status-row"><dt>Scheduled jobs</dt><dd class="status-value" data-stat="health">—</dd><dd class="status-note" data-stat="healthNote"></dd></div>
+          </dl>
+        </section>
+      </section>
+
+      <section class="section how">
+        <div class="section-header"><h2>How it works</h2><p>A CA joins with a name-constrained root and a DNS record, and stays only while it keeps proving it.</p></div>
+        <div class="how-grid">
+          <ol class="steps">
+            <li class="step"><div class="step-number">1</div><div class="step-content"><h3>Constrain the root</h3><p>Generate a root CA with a <strong>critical</strong> Name Constraints extension that permits your domains <strong>and excludes every IP address</strong> (or permits only IP ranges you can prove through RDAP). Constraining DNS names alone leaves IP addresses open: such a CA can sign for any IP, and the default <a href="#faq?q=ip-addresses">strict trust store</a> leaves it out.</p></div></li>
+            <li class="step"><div class="step-number">2</div><div class="step-content"><h3>Prove control through DNS</h3><p>Publish the CA's SHA-512 fingerprint in a TXT record at <code>_openauthority.yourdomain.com</code>. Two independent resolvers must see it.</p></div></li>
+            <li class="step"><div class="step-number">3</div><div class="step-content"><h3>Pass probation</h3><p>The CA is checked every 6 hours and needs 7 days and 28 successful checks to become active.</p></div></li>
+            <li class="step"><div class="step-number">4</div><div class="step-content"><h3>Stay verified</h3><p>Active CAs are re-checked daily; three failures in a row revoke one. Each signed release includes only CAs checked within 48 hours.</p></div></li>
+          </ol>
+          <figure class="hero-spec" aria-label="Example: a root CA constrained to its domains with every IP address excluded, and its DNS verification record">
+            <figcaption class="spec-head"><span class="spec-dots" aria-hidden="true"><span></span><span></span><span></span></span>example-enrollment</figcaption>
+<pre tabindex="0" class="spec-body"><span class="tok-c"># 1 · Root CA: your domains, and no IP addresses</span>
 X509v3 Basic Constraints: <span class="tok-k">critical</span>
     CA:TRUE
 X509v3 Name Constraints: <span class="tok-k">critical</span>
     Permitted:
       DNS:<span class="tok-v">example.com</span>
+    Excluded:
+      IP:<span class="tok-w">0.0.0.0/0.0.0.0</span>
+      IP:<span class="tok-w">0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0</span>
 
 <span class="tok-c"># 2 · Prove control through DNS</span>
 _openauthority.example.com.  TXT
@@ -145,87 +168,34 @@ _openauthority.example.com.  TXT
 <span class="tok-c"># 3 · Re-verified continuously</span>
 every 6h  <span class="tok-w">● probationary</span>  7 days
 every 24h <span class="tok-v">● active</span></pre>
-        </figure>
-      </section>
-
-      <section class="live-stats" id="liveStats" aria-label="Live status of the transparency log" hidden>
-        <div class="stat"><span class="stat-label"><span class="live-dot" aria-hidden="true"></span>Log entries</span><span class="stat-value" data-stat="entries">—</span></div>
-        <div class="stat"><span class="stat-label">Last signed checkpoint</span><span class="stat-value" data-stat="checkpoint">—</span></div>
-        <div class="stat"><span class="stat-label">CAs enrolled</span><span class="stat-value" data-stat="cas">—</span></div>
-        <a class="stat stat-link" href="#audit" data-switch-tab="audit">View the transparency log<span aria-hidden="true">→</span></a>
+          </figure>
+        </div>
       </section>
 
       <section class="section">
-        <div class="section-header"><p class="section-label">§ 01 — Design</p><h2>Core design principles</h2><p>Applying least-privilege and blast-radius reduction principles to certificate authority trust.</p></div>
+        <div class="section-header"><h2>Why constrain trust?</h2><p>Web PKI, Certificate Transparency and projects like Let's Encrypt made certificates accessible and visible. OpenAuthority explores a complementary question: whether issuance authority itself can be narrower.</p></div>
         <div class="features">
           <div class="feature">
-            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-shield-check"/></svg></span><span class="feature-num">01</span></div>
-            <h3>Mandatory name constraints</h3>
-            <p>Every CA must constrain the DNS names it can issue for. A CA authorized for <code>example.com</code> is cryptographically limited to issuing for <code>example.com</code> and its subdomains, reducing unnecessary trust scope.</p>
+            <span class="feature-icon"><svg aria-hidden="true"><use href="#i-shield-check"/></svg></span>
+            <h3>Least privilege</h3>
+            <p>A CA authorized for <code>example.com</code> can only issue for <code>example.com</code> and its subdomains. A compromised CA has a small, known blast radius.</p>
           </div>
           <div class="feature">
-            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-clock"/></svg></span><span class="feature-num">02</span></div>
-            <h3>Continuous verification</h3>
-            <p>Eligibility is continuously re-verified through DNS (and RDAP for IP ranges), and two independent public resolvers must agree. Probationary CAs are checked every 6 hours and active CAs every 24 hours; three failures in a row revoke a CA.</p>
+            <span class="feature-icon"><svg aria-hidden="true"><use href="#i-clock"/></svg></span>
+            <h3>Continuous eligibility</h3>
+            <p>Authority isn't granted once. Domains are re-verified through DNS (and IP ranges through RDAP), DNSSEC-validated where signed, for as long as the CA is trusted.</p>
           </div>
           <div class="feature">
-            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-doc"/></svg></span><span class="feature-num">03</span></div>
+            <span class="feature-icon"><svg aria-hidden="true"><use href="#i-doc"/></svg></span>
             <h3>Transparent by construction</h3>
-            <p>Every check and status change is appended to an RFC 6962 transparency log, with signed checkpoints anchored in Sigstore Rekor. Trust store releases are derived from the log, so anyone can verify what was trusted and why.</p>
+            <p>Every check is appended to an RFC 6962 log with hybrid post-quantum signed checkpoints anchored in Sigstore Rekor. Releases are derived from the log, so anyone can verify them.</p>
           </div>
         </div>
-      </section>
-
-      <section class="section">
-        <div class="section-header"><p class="section-label">§ 02 — Motivation</p><h2>Why explore constrained trust?</h2><p>Modern Web PKI has significantly improved over the last decade. OpenAuthority explores whether trust authority itself can be scoped more narrowly.</p></div>
-        <div class="features">
-          <div class="feature">
-            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-shield"/></svg></span><span class="feature-num">01</span></div>
-            <h3>Least-privilege trust</h3>
-            <p>Traditional Web PKI relies on globally trusted roots with broad issuance authority. OpenAuthority explores whether trust relationships can instead be constrained to narrower operational boundaries.</p>
-          </div>
-          <div class="feature">
-            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-crosshair"/></svg></span><span class="feature-num">02</span></div>
-            <h3>Reduced blast radius</h3>
-            <p>Rather than attempting to eliminate compromise entirely, the model focuses on limiting the scope and operational impact of a compromised certificate authority.</p>
-          </div>
-          <div class="feature">
-            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-eye"/></svg></span><span class="feature-num">03</span></div>
-            <h3>Continuous eligibility verification</h3>
-            <p>Certificate Transparency improves visibility into issuance activity. OpenAuthority explores an additional property: continuously verifying whether a CA remains eligible to hold authority for specific domains.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="section">
-        <div class="section-header"><p class="section-label">§ 03 — Process</p><h2>How OpenAuthority works</h2><p>An experimental constrained-trust workflow combining DNS-based eligibility verification with mandatory issuance boundaries.</p></div>
-        <ol class="steps">
-          <li class="step"><div class="step-number">Step 01</div><div class="step-content"><h3>Create your root CA with name constraints</h3><p>Generate a root CA certificate with a <strong>critical</strong> Name Constraints extension, limiting which domains (and IP ranges) it can sign for. This is mandatory.</p></div></li>
-          <li class="step"><div class="step-number">Step 02</div><div class="step-content"><h3>Prove domain ownership via DNS</h3><p>Publish a TXT record containing your CA's SHA-512 fingerprint at <code>_openauthority.yourdomain.com</code>. Two independent public resolvers must both see it.</p></div></li>
-          <li class="step"><div class="step-number">Step 03</div><div class="step-content"><h3>Pass the 7-day probationary period</h3><p>Your CA is checked every 6 hours and needs 7 days and 28 successful checks to become active.</p></div></li>
-          <li class="step"><div class="step-number">Step 04</div><div class="step-content"><h3>Join the trust store</h3><p>Active CAs are re-checked daily and included in each signed trust store release for anyone to download and verify.</p></div></li>
-        </ol>
-      </section>
-
-      <section class="section">
-        <div class="section-header"><p class="section-label">§ 04 — Audience</p><h2>Who is this for?</h2></div>
-        <div class="features">
-          <div class="feature">
-            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-home"/></svg></span><span class="feature-num">01</span></div>
-            <h3>Homelabbers &amp; self-hosters</h3>
-            <p>Run your own CA for your homelab without browser warnings.</p>
-          </div>
-          <div class="feature">
-            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-briefcase"/></svg></span><span class="feature-num">02</span></div>
-            <h3>Enterprises &amp; organizations</h3>
-            <p>Full control over your internal PKI with custom certificate lifetimes. Support internal PKI deployments with organization-controlled trust boundaries.</p>
-          </div>
-          <div class="feature">
-            <div class="feature-head"><span class="feature-icon"><svg aria-hidden="true"><use href="#i-layers"/></svg></span><span class="feature-num">03</span></div>
-            <h3>CA service providers</h3>
-            <p>Build a business offering hosted CA services with verifiable trust.</p>
-          </div>
-        </div>
+        <ul class="audience" aria-label="Who it is for">
+          <li><svg class="icon-sm" aria-hidden="true"><use href="#i-home"/></svg><span><strong>Homelabs</strong> — your own CA, without browser warnings</span></li>
+          <li><svg class="icon-sm" aria-hidden="true"><use href="#i-briefcase"/></svg><span><strong>Organizations</strong> — internal PKI with trust boundaries you control</span></li>
+          <li><svg class="icon-sm" aria-hidden="true"><use href="#i-layers"/></svg><span><strong>CA providers</strong> — hosted CAs with verifiable trust</span></li>
+        </ul>
       </section>
 
       <section class="cta">
@@ -235,7 +205,7 @@ every 24h <span class="tok-v">● active</span></pre>
         </div>
         <div class="hero-buttons">
           <button class="btn btn-primary" data-switch-tab="upload">Enroll your CA<span aria-hidden="true">→</span></button>
-          <button class="btn btn-secondary" data-switch-tab="faq">Read the FAQ</button>
+          <button class="btn btn-secondary" data-switch-tab="developers">Read the docs</button>
         </div>
       </section>
     </div>
@@ -244,11 +214,24 @@ every 24h <span class="tok-v">● active</span></pre>
     <div id="upload" class="tab-content"></div>
     <div id="certificates" class="tab-content"></div>
     <div id="audit" class="tab-content"></div>
-    <div id="export" class="tab-content"></div>
+    <div id="install" class="tab-content"></div>
     <div id="faq" class="tab-content"></div>
     <div id="developers" class="tab-content"></div>
     <div id="about" class="tab-content"></div>
     <div id="evidence" class="tab-content"></div>
+
+    <!-- A CA's page: #ca/<id> -->
+    <div id="ca" class="tab-content">
+      <a href="#certificates" class="back-link" id="caBack">← Trust Store</a>
+      <header class="page-head">
+        <div class="page-head-main">
+          <h1 id="caTitle" tabindex="-1">Certificate authority</h1>
+          <p class="page-head-sub mono" id="caSubject"></p>
+        </div>
+        <div id="caStatus"></div>
+      </header>
+      <div id="caContent"></div>
+    </div>
   </main>
 
   <footer class="site-footer">
@@ -275,16 +258,6 @@ every 24h <span class="tok-v">● active</span></pre>
     </div>
   </footer>
 
-  <!-- Certificate Detail Modal -->
-  <div id="certModal" class="modal-overlay">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalCertName">
-      <div class="modal-header">
-        <h2 class="modal-title" id="modalCertName">Certificate Details</h2>
-        <button class="modal-close" id="modalCloseBtn" type="button" aria-label="Close">&times;</button>
-      </div>
-      <div id="modalContent"><div class="loading"><div class="spinner"></div>Loading...</div></div>
-    </div>
-  </div>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

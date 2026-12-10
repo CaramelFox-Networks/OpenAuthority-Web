@@ -18,21 +18,21 @@ function watchErrors(page) {
 
 test('re-enrollment: both certificates link to each other and history is marked', async ({ page }) => {
   await open(page, 'ca/1');
-  await expect(page.locator('#modalContent .message-info')).toContainText('Re-enrolled from CA #7');
+  await expect(page.locator('#caContent .message-info')).toContainText('Re-enrolled from CA #7');
   await expect(page.locator('#certAuditBody')).toContainText('Re-enrolled');
   await expect(page.locator('#certAuditBody tr.prev-cert').first()).toContainText('Previous certificate');
 
   await page.goto('/#ca/7');
-  await expect(page.locator('#modalContent .message-info')).toContainText('replaced');
-  await expect(page.locator('#modalContent .message-info a')).toHaveAttribute('href', '#ca/1');
-  await expect(page.locator('#modalContent .status-badge').first()).toHaveText('superseded');
+  await expect(page.locator('#caContent .message-info')).toContainText('replaced');
+  await expect(page.locator('#caContent .message-info a')).toHaveAttribute('href', '#ca/1');
+  await expect(page.locator('#caStatus .status-badge')).toHaveText('Superseded');
   await expect(page.locator('#certAuditBody')).toContainText('Superseded by reissue');
 });
 
-test('certificate dialog offers feeds for each permitted domain', async ({ page }) => {
+test('CA page offers feeds for each permitted domain', async ({ page }) => {
   await open(page, 'ca/1');
-  await expect(page.locator('#modalContent a[href="/api/v2/feeds/domain/healthy.example.atom"]')).toBeVisible();
-  await expect(page.locator('#modalContent a[href="/api/v2/feeds/domain/healthy.example.json"]')).toBeVisible();
+  await expect(page.locator('#caContent a[href="/api/v2/feeds/domain/healthy.example.atom"]')).toBeVisible();
+  await expect(page.locator('#caContent a[href="/api/v2/feeds/domain/healthy.example.json"]')).toBeVisible();
 });
 
 test('pre-check lists every check with its fix and the records to publish', async ({ page }) => {
@@ -100,19 +100,35 @@ test('watch a domain gives feed links, after validating the name', async ({ page
   await expect(page.locator('#watchResult')).toContainText('Domain has an empty label');
 });
 
-test('trust store: status filter and sort, kept in the URL', async ({ page }) => {
+test('trust store: filters and sort, kept in the URL', async ({ page }) => {
   await open(page, 'certificates');
-  await expect(page.locator('a.cert-item')).toHaveCount(LISTED.length);
+  const rows = page.locator('.cert-entry');
+  await expect(rows).toHaveCount(LISTED.length);
   await page.selectOption('#certStatus', 'probationary');
   await expect(page).toHaveURL(/#certificates\?status=probationary$/);
-  await expect(page.locator('a.cert-item')).toHaveCount(1);
+  await expect(rows).toHaveCount(1);
   await expect(page.locator('#certSummary')).toContainText('probationary only');
 
   await page.selectOption('#certStatus', 'all');
   await page.selectOption('#certSort', 'expiry');
-  await expect(page.locator('a.cert-item').first()).toContainText('Weak Root');
+  await expect(rows.first()).toContainText('Weak Root');
   await page.selectOption('#certSort', 'name');
-  await expect(page.locator('a.cert-item').first()).toContainText('Evil');
+  await expect(rows.first()).toContainText('Evil');
+  await page.selectOption('#certSort', 'newest');
+
+  // IP scope, DNSSEC (from the signed release) and purpose
+  await page.selectOption('#certIp', 'unconstrained');
+  await expect(page).toHaveURL(/#certificates\?ip=unconstrained$/);
+  await expect(rows).toHaveCount(LISTED.filter(c => c.ip_scope === 'unconstrained').length);
+  await expect(page.locator('#certSummary')).toContainText('can sign for any IP');
+  await page.selectOption('#certIp', 'all');
+  await page.selectOption('#certPurpose', 'email');
+  await expect(rows).toHaveCount(LISTED.filter(c => (c.name_constraints_email || []).length).length);
+  await expect(rows.first()).toContainText('Healthy Root');
+  await page.selectOption('#certPurpose', 'all');
+  await page.selectOption('#certDnssec', 'proven');
+  await expect(rows.first()).toContainText('Healthy Root');
+  await expect(rows.filter({ hasText: 'Open Root' })).toHaveCount(0);
 
   await page.goto('/#certificates?status=active&sort=name');
   await page.reload();
@@ -145,7 +161,7 @@ test('FAQ answers can be linked to', async ({ page }) => {
 
   // A link from a CA's details opens the right answer
   await page.goto('/#ca/2');
-  await page.click('#modalContent a[href="#faq?q=ip-addresses"]');
+  await page.click('#caContent a[href="#faq?q=ip-addresses"]');
   await expect(page.locator('#faq-ip-addresses')).toHaveClass(/open/);
 });
 
@@ -166,12 +182,15 @@ test('theme switch cycles system, light, dark and is remembered', async ({ page 
   expect(await bg()).toBe(light);
 });
 
-test('the API page links the OpenAPI document and the site calls /api/v2', async ({ page }) => {
+test('the Docs page links the protocol and the OpenAPI document and the site calls /api/v2', async ({ page }) => {
   const calls = [];
   page.on('request', r => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/')) calls.push(u.pathname); });
   await open(page, 'developers');
   await expect(page.locator('a[href="/api/v2/openapi.json"]')).toBeVisible();
-  for (const view of ['certificates', 'audit', 'export', 'upload']) await open(page, view);
+  await expect(page.locator('.doc-links a[href$="/docs/PROTOCOL.md"]')).toBeVisible();
+  await expect(page.locator('.doc-links a[href$="/docs/runbooks/README.md"]')).toBeVisible();
+  await expect(page.locator('.doc-links a[href$="/client/README.md"]')).toBeVisible();
+  for (const view of ['', 'certificates', 'audit', 'install', 'upload']) await open(page, view);
   expect(calls.length).toBeGreaterThan(0);
   expect(calls.filter(p => !p.startsWith('/api/v2/'))).toEqual([]);
 });
@@ -181,8 +200,8 @@ test('trust store badges come from the release summary, not the full signed rele
   page.on('request', r => { if (r.url().includes('/api/')) calls.push(new URL(r.url()).pathname + new URL(r.url()).search); });
   await page.goto('/#certificates');
   await page.waitForLoadState('networkidle');
-  await expect(page.locator('.cert-item').first().locator('.ca-badge', { hasText: /^DNSSEC$/ })).toBeVisible();
-  await expect(page.locator('.cert-item', { hasText: 'Weak Root' }).locator('.ca-badge', { hasText: 'Not in release' })).toHaveAttribute('title', /Left out of trust store release #9/);
+  await expect(page.locator('.cert-entry').first().locator('.ca-badge', { hasText: /^DNSSEC$/ })).toBeVisible();
+  await expect(page.locator('.cert-entry', { hasText: 'Weak Root' }).locator('.ca-badge', { hasText: 'Not in release' })).toHaveAttribute('title', /Left out of trust store release #9/);
   expect(calls).toContain('/api/v2/release/summary');
   expect(calls.filter(c => c.startsWith('/api/v2/export'))).toEqual([]);
 });
@@ -193,7 +212,7 @@ test('without the release summary, badges fall back to the full signed release',
   page.on('request', r => { if (r.url().includes('/api/v2/export?format=json')) exportCalls.push(r.url()); });
   await page.goto('/#certificates');
   await page.waitForLoadState('networkidle');
-  await expect(page.locator('.cert-item').first().locator('.ca-badge', { hasText: /^DNSSEC$/ })).toBeVisible();
+  await expect(page.locator('.cert-entry').first().locator('.ca-badge', { hasText: /^DNSSEC$/ })).toBeVisible();
   expect(exportCalls.length).toBe(1);
 });
 
@@ -215,7 +234,7 @@ test('an unknown address says so on the home page', async ({ page }) => {
   await expect(page.locator('#notFound')).toBeVisible();
   await expect(page.locator('#notFound')).toContainText('There is no page at #no-such-page');
   await page.locator('.tab[data-tab="faq"]').click();
-  await page.locator('.tab[data-tab="home"]').click();
+  await page.locator('.brand').click();
   await expect(page.locator('#notFound')).toBeHidden();
 });
 
@@ -251,17 +270,17 @@ test('enroll: a key shared by several CAs offers a choice and re-enrolls the cho
 
 // ------------------------------------------------------------------ OpenAuthority 3.0
 
-test('weak DNSSEC: badge, dialog detail and weak links', async ({ page }) => {
+test('weak DNSSEC: badge, CA page detail and weak links', async ({ page }) => {
   await page.goto('/#certificates');
   await page.waitForLoadState('networkidle');
-  const evil = page.locator('.cert-item', { hasText: 'Evil' }).locator('.cert-badges');
+  const evil = page.locator('.cert-entry', { hasText: 'Evil' }).locator('.cert-badges');
   await expect(evil.locator('.ca-badge', { hasText: 'DNSSEC · weak' })).toBeVisible();
   await expect(evil.locator('.ca-badge', { hasText: /^DNSSEC$/ })).toHaveCount(0);
   await page.goto('/#ca/1');
-  await expect(page.locator('#certModal .weak-links')).toContainText('RSA/SHA-1 (algorithm 7)');
+  await expect(page.locator('#ca .weak-links')).toContainText('RSA/SHA-1 (algorithm 7)');
   await page.goto('/#ca/6');
-  await expect(page.locator('#certModal')).toContainText('own zone signs with a weak algorithm');
-  await expect(page.locator('#certModal .event-badge', { hasText: 'weak algorithm' })).toBeVisible();
+  await expect(page.locator('#ca')).toContainText('own zone signs with a weak algorithm');
+  await expect(page.locator('#ca .event-badge', { hasText: 'weak algorithm' })).toBeVisible();
   expect(await page.evaluate(() => window.__xss)).toBeUndefined();
 });
 
@@ -322,4 +341,38 @@ test('CA key policy: RSA >= 3072 or ECDSA P-384 only', async ({ page }) => {
   expect(r.rsaSha1).toContain('sha1WithRSAEncryption');
   expect(r.p256).toContain('only P-384 is allowed');
   expect(r.ed25519).toContain('only RSA and ECDSA P-384');
+});
+
+// ------------------------------------------------------------------ Release 4 layout
+
+test('home: the live status panel summarises the trust store, release, log, keys and jobs', async ({ page }) => {
+  await page.goto('/');
+  const panel = page.locator('#statusPanel');
+  await expect(panel.locator('[data-stat="cas"]')).toHaveText(`${LISTED.filter(c => c.status === 'active').length} active CAs`, { timeout: 10_000 });
+  await expect(panel.locator('[data-stat="release"]')).toContainText('#9');
+  await expect(panel.locator('[data-stat="entries"]')).toHaveText('1,234 entries');
+  await expect(panel.locator('[data-stat="keys"]')).toHaveText('Ed25519 + ML-DSA-65');
+  await expect(panel.locator('[data-stat="keysNote"]')).toContainText('since checkpoint #411');
+  await expect(panel.locator('[data-stat="health"]')).toContainText('1 job needs attention');
+  await page.click('.hero .btn-primary');
+  await expect(page).toHaveURL(/#install$/);
+});
+
+test('transparency: the section menu scrolls to each section and marks it', async ({ page }) => {
+  await open(page, 'audit');
+  await page.click('.section-nav [data-jump="auditEntries"]');
+  await expect(page).toHaveURL(/#audit$/);
+  await expect(page.locator('#auditEntries')).toBeInViewport();
+  await expect(page.locator('.section-nav [data-jump="auditEntries"]')).toHaveAttribute('aria-current', 'true');
+});
+
+test('evidence: a resolver answer that needed retries says how many queries it took', async ({ page }) => {
+  const hash = '388b5c578b33a0ca3509065a1eb5ea2d86389aa968ff754cec574bfb0c0b0142';
+  await page.route(`**/api/v2/evidence/${hash}`, async route => {
+    const doc = JSON.parse(fs.readFileSync(new URL(`./evidence/${hash}.json`, import.meta.url), 'utf8'));
+    doc.responses[0].attempts = 3;
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(doc) });
+  });
+  await page.goto(`/#evidence/${hash}`);
+  await expect(page.locator('#evidenceView')).toContainText('after 3 queries');
 });

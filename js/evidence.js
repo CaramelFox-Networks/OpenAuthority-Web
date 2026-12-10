@@ -189,7 +189,7 @@ function dnsEvidenceHtml(doc) {
     return `<tr${r.witness ? ' class="witness"' : ''}>
       <td data-label="Resolver"><strong>${esc(r.resolver)}</strong>${r.witness ? ' <span class="event-badge tone-neutral" title="The operator’s own resolver: recorded, but never counts toward the two">witness</span>' : ''}</td>
       <td data-label="Name"><span class="mono-sm">${esc(r.query)}</span></td>
-      <td data-label="Result">${r.ok ? '<span class="result result-pass">✓ Found</span>' : '<span class="result result-fail">✗ Not found</span>'}</td>
+      <td data-label="Result">${r.ok ? '<span class="result result-pass">✓ Found</span>' : '<span class="result result-fail">✗ Not found</span>'}${num(r.attempts) > 1 ? `<div class="cell-note" title="Earlier queries failed transiently (SERVFAIL, timeout, network error, HTTP 429 or 5xx) and were retried; only the last response is kept">after ${num(r.attempts)} queries</div>` : ''}</td>
       <td data-label="DNSSEC">${r.authenticated ? '<span class="result result-pass" title="The resolver validated the answer (AD flag)">✓ Validated</span>' : '<span class="c-tertiary">Not validated</span>'}${sigs.length ? `<div class="cell-note">signed by ${sigs.map(s => `${esc(s.signer)} key ${esc(s.keyTag)}`).join(', ')}</div>` : ''}</td>
       <td data-label="Answer" class="cell-target">${answers}${m && !m.error ? messageDetailsHtml(m) : ''}</td>
     </tr>`;
